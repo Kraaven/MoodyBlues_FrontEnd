@@ -1,4 +1,4 @@
-export const DEFAULT_LANDING = '/projects';
+const DEFAULT_LANDING = '/projects';
 
 /** The post-sign-in destination: only same-origin relative paths are accepted, so a crafted `from` cannot redirect off-site. */
 export function safeRedirect(from: unknown): string {

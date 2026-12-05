@@ -10,16 +10,17 @@ import { ACCENT_DIM, hex, PALETTE } from './palette';
  * The amber outline around the selected object.
  *
  * While it exists the composer draws the scene, so its cost is kept down: the outline is built at
- * half resolution (it is a blurred edge, so nothing is visible lost) and the composer does not
+ * `resolutionScale` of the canvas (half on the balanced tier: it is a blurred edge, so little is
+ * visible lost; full on the high tier) and the composer does not
  * multisample. Trade-off: the composer's buffer replaces the canvas's own antialiasing, so while
  * something is selected the scene's own edges are not antialiased (the outline's are soft anyway);
  * 4x MSAA on the full-size buffers roughly doubled the cost of every frame. The tone mapping is the
  * same one, at the renderer's exposure, that the canvas applies without the composer (`mapper`).
  *
- * Only the full tier mounts this; the simple tier (phones) never creates a composer and tints the
+ * Only the high and balanced tiers mount this; the low tier never creates a composer and tints the
  * selection instead (SelectionTint).
  */
-export function SelectionOutline({ object, mapper = 'neutral' }: { object: THREE.Object3D | null; mapper?: ToneMapper }) {
+export function SelectionOutline({ object, mapper = 'neutral', resolutionScale = 0.5 }: { object: THREE.Object3D | null; mapper?: ToneMapper; resolutionScale?: number }) {
   const invalidate = useThree((s) => s.invalidate);
   const selection = useMemo(() => {
     const meshes: THREE.Object3D[] = [];
@@ -37,7 +38,7 @@ export function SelectionOutline({ object, mapper = 'neutral' }: { object: THREE
 
   return (
     <EffectComposer multisampling={0} autoClear={false}>
-      <Outline selection={selection} visibleEdgeColor={hex(PALETTE.accent)} hiddenEdgeColor={hex(ACCENT_DIM)} edgeStrength={4} blur xRay resolutionScale={0.5} />
+      <Outline selection={selection} visibleEdgeColor={hex(PALETTE.accent)} hiddenEdgeColor={hex(ACCENT_DIM)} edgeStrength={4} blur xRay resolutionScale={resolutionScale} />
       <ToneMapping mode={mapper === 'aces' ? ToneMappingMode.ACES_FILMIC : ToneMappingMode.NEUTRAL} />
     </EffectComposer>
   );

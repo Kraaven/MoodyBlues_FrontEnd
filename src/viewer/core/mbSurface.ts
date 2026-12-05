@@ -34,7 +34,7 @@ export function originalOfMaterial<T extends THREE.Material>(material: T): THREE
 }
 
 /** What a material is for in the game look. */
-export interface MbDefineOptions {
+interface MbDefineOptions {
   game: boolean;
   lightmapped: boolean;
   skipDirectional: boolean;

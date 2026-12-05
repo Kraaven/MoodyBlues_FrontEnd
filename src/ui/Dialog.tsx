@@ -24,7 +24,7 @@ export function Dialog({ open, onOpenChange, title, context, description, childr
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-[60] animate-fade bg-[#0d0d0c]/70 backdrop-blur-[3px]" />
+        <D.Overlay className="fixed inset-0 z-[60] animate-fade bg-[#0d0d0c]/80" />
         <D.Content
           className={cn(
             'elevated fixed left-1/2 top-1/2 z-[61] flex max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',

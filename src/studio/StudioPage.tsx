@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import {
   Activity,
   ArrowLeft,
@@ -21,16 +20,17 @@ import {
   Share,
   Shrink,
   SlidersHorizontal,
+  StickyNote,
   SquareTerminal,
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { downloadWithProgress, useProject, useRecompileSession, useScene, useSession, useSessions, useSharedSession } from '../api/queries';
+import { useNotes, useProject, useRecompileSession, useScene, useSession, useSessions, useSharedSession } from '../api/queries';
 import { ApiError, errorText } from '../api/client';
 import { useAuth } from '../auth/useAuth';
 import { usePrefetchFocus } from '../prefetch/usePrefetchFocus';
-import type { SceneVersion, SharedSessionDetail } from '../api/types';
-import { parseReplay } from '../viewer/replay/replayFile';
+import type { SceneVersion, SharedNote, SharedSessionDetail } from '../api/types';
+import { useReplayQuery } from './useReplayQuery';
 import { useReplayBinding } from './binding';
 import { Playback } from './playback';
 import { StageNotice } from '../stage/StageNotice';
@@ -58,6 +58,8 @@ import { ShortcutsDialog, useStudioShortcuts } from './shortcuts';
 import { useLocked, useStudio } from './studioStore';
 import { PhoneSettings } from './PhoneSettings';
 import { Timeline } from './Timeline';
+import { useNoteDraft } from './notes';
+import { NotesWindow } from './windows/NotesWindow';
 import { DetailsWindow } from './windows/DetailsWindow';
 import { LogsWindow } from './windows/LogsWindow';
 import { GeometryWindow } from './windows/GeometryWindow';
@@ -140,25 +142,7 @@ export default function StudioPage() {
   const status = detail?.status;
   const ready = status === 'Ready';
   const replayUrl = replayPath(source);
-  const replay = useQuery({
-    queryKey: ['replay', replayUrl, detail?.compiledAtUtc],
-    enabled: Boolean(replayUrl && ready),
-    staleTime: Infinity,
-    gcTime: 60_000,
-    queryFn: async ({ signal }) => {
-      const buffer = await downloadWithProgress(
-        replayUrl!,
-        (received, total) => useStage.getState().setLoading('replay', { label: 'Downloading the replay', received, total }),
-        signal,
-      );
-      useStage.getState().setLoading('replay', null);
-      return parseReplay(buffer);
-    },
-  });
-  useEffect(() => {
-    if (replay.isError) useStage.getState().setLoading('replay', null);
-    return () => useStage.getState().setLoading('replay', null);
-  }, [replay.isError]);
+  const replay = useReplayQuery(replayUrl, ready, detail?.compiledAtUtc);
 
   useEffect(() => {
     useReplayBinding.getState().bind(replay.data && hasSession ? replay.data : null, replay.data && hasSession ? playback : null);
@@ -229,6 +213,18 @@ export default function StudioPage() {
     }
   };
 
+  // ---- Notes ---------------------------------------------------------------------------------------
+  // The owner's own, or those a share link includes (read only; none when the owner keeps them private).
+  const canNote = !sharedView && Boolean(sessionId);
+  const ownerNotes = useNotes(canNote ? sessionId : undefined);
+  const sharedNotes = shared.data?.notes ?? null;
+  const notes = useMemo<SharedNote[]>(() => (sharedView ? (sharedNotes ?? []) : (ownerNotes.data ?? [])), [sharedView, sharedNotes, ownerNotes.data]);
+  // N and the timeline's button: note the moment, and open the window to write it in.
+  const addNote = useCallback(() => {
+    useNoteDraft.getState().start(playback.time);
+    windowActions(scope).open('notes');
+  }, [playback, scope]);
+
   // ---- Windows -----------------------------------------------------------------------------------
   const name = sharedView ? (shared.data?.sceneName ?? 'Scene') : scene.data ? sceneTitle(scene.data) : 'Scene';
   const sessionLabel = detail ? `${sessionHandle(detail.id)} / ${formatCaptured(detail.createdAtUtc)}` : '';
@@ -262,6 +258,16 @@ export default function StudioPage() {
         },
         { id: 'details', title: 'Session details', icon: Activity, group: 'recordings', description: 'Recording health and statistics', render: () => (detail ? <DetailsWindow session={detail} replay={replay.data ?? null} /> : null) },
       );
+      if (canNote || notes.length > 0) {
+        list.push({
+          id: 'notes',
+          title: 'Notes',
+          icon: StickyNote,
+          group: 'recordings',
+          description: canNote ? 'Your notes at moments of the recording' : "The owner's notes on this recording",
+          render: () => <NotesWindow sessionId={canNote ? (sessionId ?? null) : null} notes={notes} playback={playback} readOnly={!canNote} />,
+        });
+      }
     }
     list.push(
       { id: 'hierarchy', title: 'Hierarchy', icon: Network, group: 'scene', description: 'Every object in the scene', render: () => <HierarchyWindow /> },
@@ -274,9 +280,9 @@ export default function StudioPage() {
     );
     // A visitor has only the panels the owner made available; the shortcuts count the ones that are left.
     return list.filter((w) => panelAvailable(shareSettings, w.id)).map((w, i) => ({ ...w, shortcut: i < 10 ? `Alt+${(i + 1) % 10}` : undefined }));
-  }, [name, version, scope, detail, sharedView, shareSettings, hasSession, sessionId, replay.data, playback, sessionLabel, sessions.data, sessionHref]);
+  }, [name, version, scope, detail, sharedView, shareSettings, hasSession, sessionId, replay.data, playback, sessionLabel, sessions.data, sessionHref, canNote, notes]);
 
-  useStudioShortcuts({ scope, windows: phone ? [] : windows.map((w) => w.id), playback: replay.data ? playback : null, logs: replay.data?.logs ?? [] });
+  useStudioShortcuts({ scope, windows: phone ? [] : windows.map((w) => w.id), playback: replay.data ? playback : null, logs: replay.data?.logs ?? [], onAddNote: canNote && !phone ? addNote : null });
 
   useEffect(() => {
     const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
@@ -451,7 +457,7 @@ export default function StudioPage() {
             {hasSession && (
               // Beside the rail, never under it.
               <div ref={timelineRef} className={cn('pointer-events-auto absolute bottom-0 left-0', phone ? 'right-0' : 'right-[68px]')}>
-                <Timeline playback={playback} replay={replay.data ?? null} disabled={!replay.data || sceneState.status !== 'ready'} row={phone && landscape} />
+                <Timeline playback={playback} replay={replay.data ?? null} disabled={!replay.data || sceneState.status !== 'ready'} row={phone && landscape} notes={notes} onAddNote={canNote && !phone ? addNote : undefined} />
               </div>
             )}
           </div>
@@ -472,7 +478,7 @@ export default function StudioPage() {
           <DebugWindow />
         </Suspense>
       )}
-      <ShortcutsDialog playback={hasSession} windowCount={phone ? 0 : windows.length} />
+      <ShortcutsDialog playback={hasSession} windowCount={phone ? 0 : windows.length} notes={canNote && !phone} />
       {showWelcome && shared.data && (
         <WelcomeCard
           shared={shared.data}

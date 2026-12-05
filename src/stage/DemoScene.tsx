@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { Line } from '@react-three/drei';
 import * as THREE from 'three';
+import { TIERS } from '../viewer/core/look';
 import type { Line2 } from 'three-stdlib';
 import { Ground } from '../viewer/core/Ground';
 import type { GroundPlan } from '../viewer/core/floor';
 import { PALETTE } from '../viewer/core/palette';
-import { useQualityTier } from './lookState';
+import { FrameCap, ShadowScheduler } from './pacing';
+import { useQualityTier } from './quality';
 import { StudioLights } from './SceneLights';
 import { reducedMotion } from './support';
 
@@ -162,17 +164,31 @@ export function DemoScene() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // The capsule never rests, so the demo draws every frame (the canvas otherwise draws on demand).
-  useFrame((_, delta) => {
+  const tier = useQualityTier();
+  const spec = TIERS[tier];
+
+  // The capsule never rests, so the demo keeps asking for frames (the canvas otherwise draws on demand), at the tier's frame
+  // rate, and redraws the shadow map at the tier's shadow rate (every frame it moves).
+  const pace = useMemo(() => ({ shadows: new ShadowScheduler(), frames: new FrameCap() }), []);
+  useEffect(() => {
+    pace.shadows.setLimit(spec.shadowHz);
+    pace.frames.setRate(spec.frameCap);
+  }, [pace, spec]);
+
+  useFrame(({ invalidate: next }, delta) => {
     if (calm) return;
-    invalidate();
-    if (document.hidden) return;
-    gl.shadowMap.needsUpdate = true;
+    const now = performance.now();
+    pace.frames.drawn(now);
+    if (document.hidden) {
+      pace.frames.request(now, () => next(), requestAnimationFrame);
+      return;
+    }
     demoClock.time = (demoClock.time + Math.min(delta, 0.1)) % demoClock.duration;
     place(demoClock.time);
+    pace.shadows.request();
+    if (pace.shadows.take(now)) gl.shadowMap.needsUpdate = true;
+    pace.frames.request(now, () => next(), requestAnimationFrame);
   });
-
-  const tier = useQualityTier();
 
   return (
     <>

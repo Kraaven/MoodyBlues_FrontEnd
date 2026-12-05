@@ -245,7 +245,7 @@ export function WindowDock({ scope, windows }: { scope: string; windows: WindowD
       style={{ width: open ? width : 0 }}
       className={cn('relative h-full shrink-0 overflow-hidden transition-[width] duration-[320ms] ease-[var(--ease-out-soft)]', !open && 'pointer-events-none')}
     >
-      <div className="absolute inset-y-0 left-0 flex flex-col border-l border-rule-strong/60 bg-ink-1 backdrop-blur-md" style={{ width }}>
+      <div className="absolute inset-y-0 left-0 flex flex-col border-l border-rule-strong/60 bg-ink-1" style={{ width }}>
         <div
           role="separator"
           aria-orientation="vertical"

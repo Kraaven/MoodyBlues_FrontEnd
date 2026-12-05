@@ -6,6 +6,27 @@ export function formatBytes(bytes: number): string {
   return `${exponent === 0 ? value : value.toFixed(value >= 10 ? 1 : 2)} ${units[exponent]}`;
 }
 
+/** A length of time in minutes, for limits: "45 min", "6 h", "1 h 30 min", "2 d". */
+export function formatMinutes(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  const hours = Math.floor(m / 60);
+  const rest = m % 60;
+  if (hours >= 48 && rest === 0 && hours % 24 === 0) return `${hours / 24} d`;
+  return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
+}
+
+/** "Dec 5" for a `yyyy-MM-dd` day, read as that calendar day wherever the viewer is. */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+/** `used / limit` for a quota, or `used · no limit` when the limit is 0 (unlimited). `format` renders both numbers. */
+export function formatUsage(used: number, limit: number, format: (n: number) => string = formatCount): string {
+  return limit > 0 ? `${format(used)} / ${format(limit)}` : `${format(used)} · no limit`;
+}
+
 export function formatCount(value: number): string {
   return new Intl.NumberFormat('en-US').format(value);
 }
@@ -77,11 +98,11 @@ export function formatAgo(iso: string, now = Date.now()): string {
 }
 
 /**
- * `https://mbk_Q7xZ2a…@host`: a connection string with most of its key hidden, for display.
+ * `https://mbr_Q7xZ2a…@host`: a connection string with most of its key hidden, for display.
  * Anything that is not a connection string is returned unchanged.
  */
 export function maskConnection(connectionString: string): string {
-  const match = /^(https?:\/\/)(mbk_[^@]{0,6})[^@]*@(.*)$/.exec(connectionString);
+  const match = /^(https?:\/\/)(mb[ru]_[^@]{0,6})[^@]*@(.*)$/.exec(connectionString);
   return match ? `${match[1]}${match[2]}…@${match[3]}` : connectionString;
 }
 

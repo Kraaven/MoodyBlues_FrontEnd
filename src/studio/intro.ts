@@ -3,7 +3,7 @@ export const INTRO_HOLD_MS = 700;
 export const INTRO_FLY_MS = 1600;
 
 /** What the intro does to the studio; the page wires these to the playback clock and the camera. */
-export interface IntroActions {
+interface IntroActions {
   /** Stop the clock at the start of the recording. */
   pause: () => void;
   /** Cut to the whole scene in view. */
@@ -28,7 +28,7 @@ export function introPlan({ urlStart, shareStart, gated, fromStart }: { urlStart
   return { startTime: urlStart > 0 ? urlStart : shareStart, playAtEnd: gated || urlStart <= 0 };
 }
 
-export type IntroPhase = 'idle' | 'waiting' | 'overview' | 'flying' | 'done';
+type IntroPhase = 'idle' | 'waiting' | 'overview' | 'flying' | 'done';
 
 /**
  * The opening of a recording: paused at the start, the whole scene, a beat, then a flight to the

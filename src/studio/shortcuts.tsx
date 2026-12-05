@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import type { ReplayLog } from '../viewer/replay/replayFile';
 import { nextLogTime, previousLogTime } from './logNav';
 import { SPEEDS, TICK_SECONDS, type Playback } from './playback';
-import { isLocked, type LockKey, type ShareSettings } from '../share/shareSettings';
+import { isLocked, type ShareSettings } from '../share/shareSettings';
+import { GENERAL_SHORTCUTS, NOTE_SHORTCUTS, PLAYBACK_SHORTCUTS, type ShortcutRow } from './shortcutTable';
 import { seekByUser, setSpeedByUser } from './userActions';
 import { listCameras } from './cameras';
 import { unityPath } from './unityPath';
@@ -12,34 +13,7 @@ import { useToast } from '../ui/Toast';
 import { useStudio } from './studioStore';
 import { windowActions } from './windows/windowStore';
 
-/** A row of the shortcut table; `lock` names the value it changes, and the row is left out where the owner locked it. */
-type Row = [keys: string[], label: string, lock?: LockKey];
-
-const GENERAL: Row[] = [
-  [['A'], 'Frame the whole scene', 'cameraTarget'],
-  [['Shift', 'F'], 'Frame the selection', 'cameraTarget'],
-  [['Esc'], 'Clear the selection'],
-  [['C'], "Copy the selection's Unity path"],
-  [['G'], 'Grid on / off', 'grid'],
-  [['V'], 'Next exported camera', 'cameraTarget'],
-  [['Shift', 'V'], 'Free camera', 'cameraTarget'],
-  [['P'], 'First person / follow, on the focused camera', 'cameraMode'],
-  [['Alt', '1–9, 0'], 'Open the tool windows, in rail order'],
-  [['\\'], 'Show / hide the dock'],
-  [['?'], 'This list'],
-];
-
-const PLAYBACK: Row[] = [
-  [['Space', 'K'], 'Play / pause'],
-  [['J', 'L'], 'Back / forward 5 s', 'seeking'],
-  [['←', '→'], 'Back / forward 1 s', 'seeking'],
-  [[',', '.'], 'One capture tick back / forward', 'seeking'],
-  [['[', ']'], 'Previous / next log', 'seeking'],
-  [['{', '}'], 'Previous / next error', 'seeking'],
-  [['Home', 'End'], 'Start / end', 'seeking'],
-  [['1', '5'], 'Speed 0.25× to 4×', 'speed'],
-  [['F'], 'Follow the selected object', 'cameraTarget'],
-];
+type Row = ShortcutRow;
 
 function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
@@ -67,11 +41,14 @@ export function useStudioShortcuts({
   windows,
   playback,
   logs,
+  onAddNote,
 }: {
   scope: string;
   windows: string[];
   playback: Playback | null;
   logs: readonly ReplayLog[];
+  /** Start a note at the playhead (N). Null where notes cannot be written: a shared view, or no session. */
+  onAddNote?: (() => void) | null;
 }) {
   const notify = useToast();
   const windowKey = windows.join(',');
@@ -138,6 +115,11 @@ export function useStudioShortcuts({
         }
         case '\\':
           windowActions(scope).toggleDock();
+          break;
+        case 'n':
+        case 'N':
+          if (!onAddNote || !ready) return;
+          onAddNote();
           break;
         case '?':
           studio.setShortcutsOpen(true);
@@ -208,7 +190,7 @@ export function useStudioShortcuts({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [scope, windowKey, playback, logs, notify]);
+  }, [scope, windowKey, playback, logs, notify, onAddNote]);
 }
 
 function Table({ title, rows }: { title: string; rows: Row[] }) {
@@ -237,15 +219,15 @@ function visibleRows(rows: Row[], share: ShareSettings | null, windowCount: numb
   return rows.filter(([keys, , lock]) => !(lock && isLocked(share, lock)) && !(keys[0] === 'Alt' && windowCount === 0));
 }
 
-export function ShortcutsDialog({ playback, windowCount }: { playback: boolean; windowCount: number }) {
+export function ShortcutsDialog({ playback, windowCount, notes }: { playback: boolean; windowCount: number; notes: boolean }) {
   const open = useStudio((s) => s.shortcutsOpen);
   const setOpen = useStudio((s) => s.setShortcutsOpen);
   const share = useStudio((s) => s.share);
   return (
     <Dialog open={open} onOpenChange={setOpen} title="Keyboard shortcuts" width="lg">
       <div className="grid gap-10 sm:grid-cols-2">
-        <Table title="View" rows={visibleRows(GENERAL, share, windowCount)} />
-        <Table title={playback ? 'Playback' : 'Playback (in a session)'} rows={visibleRows(PLAYBACK, share, windowCount)} />
+        <Table title="View" rows={visibleRows(GENERAL_SHORTCUTS, share, windowCount)} />
+        <Table title={playback ? 'Playback' : 'Playback (in a session)'} rows={visibleRows([...PLAYBACK_SHORTCUTS, ...(notes ? NOTE_SHORTCUTS : [])], share, windowCount)} />
       </div>
     </Dialog>
   );

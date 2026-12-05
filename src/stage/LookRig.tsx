@@ -6,7 +6,8 @@ import { GameBackdrop } from '../viewer/core/GameBackdrop';
 import { findByObjectId, towardsSun } from '../viewer/core/lightRules';
 import { toneMappingFor } from '../viewer/core/look';
 import { StudioEnvironment } from '../viewer/core/StudioEnvironment';
-import { useEffectiveLook, useQualityTier } from './lookState';
+import { useEffectiveLook } from './lookState';
+import { useQualityTier } from './quality';
 import { useStage } from './store';
 
 /**

@@ -23,9 +23,9 @@ The frontend only talks to the backend, over HTTPS. It never sees the Unity wire
 sees three things the backend derives from it:
 
 1. **The scene GLB** of one scene version:
-   `GET /api/projects/{projectId}/scenes/{sceneId}/file?hash={hash}`. Draco geometry and KTX2
-   textures once the backend has optimized it; the decoders are self-hosted under
-   `public/decoders/`. Each tracked node carries `extras.objectId` (three.js puts it in
+   `GET /api/projects/{projectId}/scenes/{sceneId}/file?hash={hash}`. Meshopt geometry and KTX2
+   textures once the backend has optimized it; the Basis transcoder is the copy three.js's
+   `KTX2Loader` bundles, which the build emits into `assets/`. Each tracked node carries `extras.objectId` (three.js puts it in
    `userData.objectId`), and `extras.isHidden` for objects that were inactive at startup.
 2. **The replay file**: `GET /api/sessions/{sessionId}/replay`, brotli-encoded on the wire. Its
    layout is defined in the backend's `Compiler/ReplayFileWriter.cs` and parsed by
@@ -48,10 +48,12 @@ README "Dashboard sign-in"). Script cannot read them, and nothing about the sess
 - On load, `GET /auth/me` tells whether a session exists (after one refresh if the access cookie
   has lapsed). It returns `{ userId, email }`, as do sign-in, registration verification, password
   reset and refresh.
-- **Email sign-up takes a code.** `POST /auth/register` only emails a 6-digit code (202 with
-  `{ email, resendAfterSeconds }`) and does not sign in; `POST /auth/register/verify` with the code
-  creates the session. "Resend code" calls register again with the same details, disabled while
-  the server's cooldown counts down. The code field (`ui/CodeField.tsx`) keeps digits only.
+- **Email sign-up takes a code.** `POST /auth/register` with `{ email }` only emails an 8-digit code
+  (202 with `{ email, resendAfterSeconds }`) and does not sign in; `POST /auth/register/verify`
+  with `{ email, code, password }` creates the session. The password typed on the form is kept in
+  component state only (never storage or the URL) and sent with the verify call; if it is gone on
+  the verify step, that step asks for it. "Resend code" calls register again with `{ email }`,
+  disabled while the server's cooldown counts down. The code field (`ui/CodeField.tsx`) keeps digits only.
 - **Password reset** (`/forgot-password`): `POST /auth/password/forgot` emails a code, then
   `POST /auth/password/reset` with the code and new password signs the user in.
 - A 401 on any other request triggers one `POST /auth/refresh`, shared by every request that
@@ -75,16 +77,21 @@ Everything is keyed by the project's ID (a GUID): scene and session routes are
 ## 2. Pages
 
 The routes are those in `src/App.tsx`. Everything except sign-in, registration and password reset is behind
-`ProtectedRoute`, which sends a signed-out visitor to `/login` and back afterwards. Any other URL
-redirects to `/projects`.
+`ProtectedRoute`, which sends a signed-out visitor to `/login` and back afterwards. The landing page, the
+documentation, the legal pages, share links and the embed player are public. Any other URL shows a
+"This page does not exist" page (`NotFoundPage`); it is never redirected.
 
 | Route | Page |
 |---|---|
+| `/` | Public landing page: what the product does, the demo scene behind it, Sign in / "Have an invite?". Signed-in visitors go to `/projects` (`LandingPage`) |
+| `/docs` | Integration guide, replay and sharing, keyboard shortcuts, troubleshooting. Public (`pages/docs/DocsPage.tsx`) |
+| `/embed/:token` | The shared replay and a minimal timeline for an iframe, only if the link's owner allowed embedding; no app chrome (`embed/EmbedPage.tsx`). `vercel.json` lets only this path be framed |
 | `/login`, `/register` | Sign in, create account with an emailed code (`pages/auth/AuthPage.tsx`) |
 | `/forgot-password` | Reset a forgotten password with an emailed code (`pages/auth/ForgotPasswordPage.tsx`) |
 | `/projects` | The lobby: projects, with anything recording or broken above them (`LobbyPage`) |
 | `/projects/new` | Create a project (`NewProjectPage`) |
-| `/projects/:projectId` | A project's scenes; **Unity connection** opens the connection string dialog, and an empty project shows the setup steps. `?connect=1` opens the dialog on arrival (`ProjectPage`) |
+| `/projects/:projectId` | A project's scenes; **Unity connection** opens the connection string dialog, and the getting-started checklist (`shell/SetupGuide.tsx`) ticks itself from `GET /api/projects/{id}/onboarding`, polling every 5 s until done. The page also sets how replays are emailed (`notifyOnReplay`). `?connect=1` opens the dialog on arrival (`ProjectPage`) |
+| `/projects/:projectId/recordings` | Every recording of the project across its scenes: filters, sorting, paging and bulk delete, all kept in the URL query; refreshes while any recording is live (`pages/recordings/RecordingsPage.tsx`) |
 | `/projects/:projectId/scenes/:sceneId` | Scene: title (the name given here, else the Unity name, else the GUID; long titles truncate), a version picker (`?version=N`, default the current one), its recordings with their glyphs (the row menu offers Share, Delete, and **Rebuild replay** for failed builds only), recordings waiting for a scene version, and a menu for rename (with **Reset to Unity name**), download, copy GUID, **Manage versions** and delete (`pages/scene/ScenePage.tsx`) |
 | `/projects/:projectId/scenes/:sceneId/view` | The 3D studio on a scene version, for inspecting it; `?version=N` picks an older one (`studio/StudioPage.tsx`) |
 | `/projects/:projectId/scenes/:sceneId/sessions/:sessionId` | The same studio with a session playing; `?t=42.5` starts at a time |
@@ -205,13 +212,26 @@ hidden tab. A 401 that a refresh cannot fix signs the user out with "Your sessio
 lobby's "recent activity" is bounded to 13 requests (the four newest projects, each with its most
 recently updated scene; `pages/useRecentActivity.ts`).
 
-**Connection string** (`src/shell/ConnectionDialog.tsx`). Unity needs one value per project,
-pasted once into *MoodyBlues > Settings*: `https://mbk_<key>@<server>`. The dialog shows it masked
-(`https://mbk_Q7xZ2a...@moodyblues.kraaven.net`), with a button that copies it in full, and the
-setup steps (`shell/SetupGuide.tsx`) one click away. **Rotate** (a destructive confirm, since
-every build with the old key is locked out) replaces the key, and the dialog shows the new
-string. Every project has a key; the backend returns `connectionString: null` only when it can no
-longer decrypt the stored key (its JWT secret changed), and then the dialog says to rotate.
+**Unity connection** (`src/shell/ConnectionDialog.tsx`). Every project has two keys, each shown
+masked as a connection string (`https://mbr_Q7xZ2a...@moodyblues.kraaven.net`) with a button that
+copies it in full and a **Rotate** (a destructive confirm saying what stops working):
+
+- **Record key** (`mbr_`, `recordConnectionString`): goes in *MoodyBlues > Settings*, ships inside
+  builds, safe to commit, can only record sessions.
+- **Upload key** (`mbu_`, `uploadConnectionString`): kept out of version control. Unity stores it in
+  `UserSettings/MoodyBluesUploadKey.txt`, CI sets `MOODYBLUES_UPLOAD_KEY`. The Editor uses it to
+  upload scenes; builds never upload, they only record.
+
+Rotating calls `POST /api/projects/{id}/record-key` or `/upload-key`. The backend returns a
+connection string as `null` only when it can no longer decrypt the stored key (its secret
+changed), and the dialog then says to rotate. The setup steps (`shell/SetupGuide.tsx`) are one
+click away.
+
+**Recording and usage** (`src/pages/ProjectUsage.tsx`, top of the project page). A pause/resume
+switch (`PUT /api/projects/{id}/recording`, `{ paused }`; while paused the server refuses new
+handshakes) and a readout of `usage`: storage, sessions in the last 24 h, recorded bytes in the
+last 24 h and live sessions, each as used / limit. A limit of 0 is unlimited and shows "no limit".
+Creating a project can fail with 409 and a message (project limit); `NewProjectPage` shows it.
 
 Deletes show what goes before and after: a session needs a plain confirm; an archived version,
 the whole archive and the scene need the scene name typed. The toast afterwards reports the
@@ -225,28 +245,34 @@ Reads the header, object table, event table, log table and the track section. Ev
 count is checked against the file size, so a damaged file fails with a `ReplayFormatError` that
 says so. The track section holds one run per object and property: LEB128 varints of quantized,
 delta-coded times and values (1e-4 s; 1e-4 position/scale, 1/32768 rotation) and tangents stored as
-slope times segment length on the same grid (the reader divides by the segment length, and a
-segment of zero length is an error). Tracks must be strictly ascending by (object, property).
+slope times segment length on the same grid, which the parser keeps as stored (a track's tangents
+are value changes over their own segment). Times stay float64. An unknown event type or object
+kind is a format error. Tracks must be strictly ascending by (object, property).
 Varints are decoded with arithmetic, not bitwise operators, because values reach 2^48.
 The whole file is decoded in a single pass into typed arrays.
 
-### `replayTracks.ts`: curves to three.js tracks
+### `trackCursor.ts` and `nodeDriver.ts`: evaluating the curves
 
-Each Hermite segment is converted exactly into a cubic Bezier with control points one third of
-the way along the interval, and fed to three.js's `InterpolateBezier` mode. Rotations use a small
-`BezierInterpolant` subclass that normalizes its result, which is how the backend measured the
-fitting error. Times become float32, nudged to stay strictly increasing in long sessions. Two
-parts lean on three.js internals (the `settings` field on tracks, and overriding
-`createInterpolant`): pin `three` and re-run a replay after upgrading it.
+A `TrackCursor` evaluates one track straight from the file's form: the cubic Hermite through the
+stored values with the stored segment-scaled tangents, written into a node's `position`,
+`quaternion` (normalized) or `scale`. It keeps the current key index; playback steps it forward
+and a seek finds it by binary search. A segment that holds (equal values, zero tangents) is
+written once and skipped while the playhead stays in the run of holds. A `NodeDriver` owns the
+cursors of one node; a `DriverSet` keeps the awake drivers in a list and the sleeping ones in a
+wake-time queue, and a node whose tracks all hold has `matrixAutoUpdate` off (its matrix composed
+once after the last write) until a track moves again.
 
 ### `ReplayPlayer.ts`: playback
 
-- **One `AnimationMixer`, one clip per recorded object.** Time is absolute: playback and
-  scrubbing both end in `mixer.setTime(t)`.
+- **No `AnimationMixer`.** Each recorded object with transform tracks has a `NodeDriver`. Time is
+  absolute: playing forward walks one time-sorted event list (visibility, spawn, delete,
+  reparent) from the last playhead position; a backward or large jump rebuilds the state at `t` by
+  binary search. `update()` and `seek()` return whether anything visible moved, appeared,
+  disappeared or was reparented.
 - **Spawns** (kind 1) are clones of their template node, created when the playhead enters their
   lifetime and returned to a per-template pool when it leaves.
 - **Spawned parts** (kind 2, protocol v3) are the clone's copies of the template's descendants.
-  The player walks template and clone in parallel to find each part's node, binds its clip there,
+  The player walks template and clone in parallel to find each part's node, drives it there,
   and restores the template pose when the clone goes back to the pool.
 - **Skinned meshes.** Bones are ordinary recorded objects (scene objects, or parts of a spawn),
   so their tracks drive the skeleton. Templates with skinned meshes are cloned with
@@ -255,7 +281,7 @@ parts lean on three.js internals (the `settings` field on tracks, and overriding
   skeleton reaches outside its template, the plain clone is used. Skinned meshes have
   `frustumCulled = false`, because their bounding sphere is computed once and the animated mesh
   leaves it.
-- **Reparenting**: each frame, objects with Reparent events are moved under the parent they have
+- **Reparenting**: objects with Reparent events are moved under the parent they have
   at time `t` (`add()`, because tracks hold local transforms).
 - **Visibility**: scene objects start as the GLB says, spawns start visible, parts as their
   template node is; Show and Hide set the object's own flag, deletes hide for good.
@@ -461,10 +487,9 @@ src/
   debug/        the studio's Debug window and its scene effects (lazy)
   viewer/       core/ (gltf, palette, atmosphere, outline, look and tier rules, the game look: scene
                 extension, MbSurface and its shader patch, sky, lightmap UVs, light rules; imports
-                nothing from the app, which boundary.test.ts checks), replay/ (parser, tracks, player)
+                nothing from the app, which boundary.test.ts checks), replay/ (parser, track cursor, node drivers, player)
   lib/          formatting and small hooks (usePhoneLayout, useMediaQuery, useElementHeight, useWindowWidth)
   styles/       tokens.css (the design tokens)
-public/decoders/  self-hosted Draco and Basis decoders, copied from three's examples/jsm/libs
 design/brand/     the logo options; "Night play" was chosen
 ```
 
@@ -486,12 +511,12 @@ Deploying (Vercel or any static host): set `VITE_API_BASE_URL` before building, 
 it in. Add the deployed origin to the backend's `MOODYBLUES_CORS_ORIGIN`. `vercel.json` rewrites
 all routes to `index.html` and sets the security headers. Its Content-Security-Policy names the
 API origin in `connect-src` (`https://moodyblues.kraaven.net`); **change it there if the API
-moves**, or every request is blocked. The policy allows `'wasm-unsafe-eval'` and `blob:` workers for the Draco and Basis decoders, and
+moves**, or every request is blocked. The policy allows `'wasm-unsafe-eval'` and `blob:` workers for the Basis decoder, and
 `blob:` fetches for GLB textures. It also needs `'unsafe-eval'`: the Basis transcoder (an Emscripten
-build) creates functions with `Function(...)`, and without it a KTX2 texture never finishes
+build; its embind layer calls `newFunc(Function, args)` in `craftInvokerFunction`, and three's
+own copy in `examples/jsm/libs/basis/` is byte-identical, so there is no eval-free build to switch to) creates functions with `Function(...)`, and without it a KTX2 texture never finishes
 decoding, so the scene download completes but the scene never appears and no error is raised. Another static host needs
-the same headers. After upgrading `three`, re-copy the decoders from
-`node_modules/three/examples/jsm/libs/{draco/gltf,basis}/` into `public/decoders/`.
+the same headers.
 
 ## 6. Known limits
 
@@ -509,5 +534,5 @@ the same headers. After upgrading `three`, re-copy the decoders from
   pose; the Unity client's *Validate Scenes* warns about them.
 - **Scene thumbnails** live in each browser's IndexedDB, not on the server.
 - **Not measured.** Frame times on a real GPU and screen-reader behaviour were not verified. A real
-  optimized scene (Draco and KTX2) was parsed in Firefox under this CSP; other browsers were not
+  optimized scene (KTX2) was parsed in Firefox under this CSP; other browsers were not
   tried.

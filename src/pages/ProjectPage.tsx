@@ -2,18 +2,22 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronRight, KeyRound, Share2 } from 'lucide-react';
 import { useProject } from '../api/queries';
+import { ProjectManage } from './ProjectManage';
+import { ProjectNotifications } from './ProjectNotifications';
+import { ProjectUsage } from './ProjectUsage';
 import { usePrefetchFocus } from '../prefetch/usePrefetchFocus';
 import type { ProjectDetail, ProjectScene } from '../api/types';
 import { ShareDefaultsDialog } from '../share/ShareDefaultsDialog';
 import { ConnectionDialog } from '../shell/ConnectionDialog';
-import { SetupSteps } from '../shell/SetupGuide';
+import { ProjectTabs } from '../shell/ProjectTabs';
+import { SetupChecklist } from '../shell/SetupGuide';
 import { PageBody, PageHeader, WorkspaceLayout } from '../shell/WorkspaceLayout';
 import { idleView } from '../stage/store';
 import { useStageView } from '../stage/useStageView';
 import { Button } from '../ui/Button';
 import { versionLabel, VersionStatus } from '../ui/Chip';
 import { SnapshotImage } from '../ui/SnapshotImage';
-import { ErrorState, Skeleton } from '../ui/States';
+import { EmptyState, ErrorState, Skeleton } from '../ui/States';
 import { formatBytes, formatCaptured, plural, sceneTitle } from '../lib/format';
 import { useWindowTitle } from '../lib/useWindowTitle';
 
@@ -63,18 +67,22 @@ export function ProjectPage() {
                     <KeyRound className="h-4 w-4" />
                     Unity connection
                   </Button>
+                  <ProjectManage project={data} />
                 </>
               }
             />
 
+            <ProjectTabs projectId={data.id} className="mt-6" />
+
+            <SetupChecklist projectId={data.id} className="mt-8" />
+
+            <ProjectUsage project={data} />
+            <ProjectNotifications projectId={data.id} />
+
             {scenes.length === 0 ? (
-              <section className="mt-10 rounded-[var(--radius-card)] border border-dashed border-rule-strong p-7 sm:p-9">
-                <h2 className="display text-[22px] leading-7 text-fg">No scenes yet</h2>
-                <p className="mt-2 max-w-lg text-[14px] text-fg-2">Connect Unity and export a scene. It appears here by itself; this page checks every 15 seconds.</p>
-                <div className="mt-8 max-w-xl">
-                  <SetupSteps current={1} compact />
-                </div>
-              </section>
+              <EmptyState className="mt-10" title="No scenes yet">
+                Upload a scene from the Unity Editor and it appears here by itself. The checklist above shows what is left to do.
+              </EmptyState>
             ) : (
               <ul aria-label="Scenes" className="mt-8 divide-y divide-rule overflow-hidden rounded-[var(--radius-card)] border border-rule bg-ink-1">
                 {scenes.map((scene) => (

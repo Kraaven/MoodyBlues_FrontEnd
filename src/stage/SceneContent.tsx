@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { buildBoundsTreesWhenIdle } from '../viewer/core/bvh';
 import { FRAME_DIRECTION, framePose, visibleBox } from '../viewer/core/gltf';
 import { planGround, sampleFloor, type GroundPlan } from '../viewer/core/floor';
 import { Ground } from '../viewer/core/Ground';
@@ -11,7 +12,8 @@ import { inspectScene } from '../inspector/inspection';
 import { useStudio } from '../studio/studioStore';
 import { acquireScene, gameSceneOf, isAbortError } from './sceneAssets';
 import { LookLights } from './SceneLights';
-import { applyGameSun, currentQualityTier, effectiveLook, shadowsOn, useEffectiveLook, useShadowsOn } from './lookState';
+import { applyGameSun, effectiveLook, shadowsOn, useEffectiveLook, useShadowsOn } from './lookState';
+import { currentQualityTier } from './quality';
 import { useRedraw } from './redraw';
 import { captureSnapshot } from './snapshotCapture';
 import { needsFraming, regionFill, useStage, type SceneRef } from './store';
@@ -174,6 +176,7 @@ export function useStagedScene(
     let alive = true;
     let mounted: THREE.Object3D | null = null;
     let teardown: (() => void) | void;
+    let stopTrees: (() => void) | null = null;
     const perspective = camera as THREE.PerspectiveCamera;
 
     const show = async () => {
@@ -220,6 +223,9 @@ export function useStagedScene(
       useStage.getState().setLoading('scene', null);
       gl.shadowMap.needsUpdate = true;
       invalidate();
+      // The raycast trees are built once the scene has had its first frame, in idle time; a click that comes sooner builds the one it needs.
+      await nextFrame();
+      if (alive) stopTrees = buildBoundsTreesWhenIdle(masterRoot);
     };
     show().catch((err: unknown) => {
       if (!alive) return;
@@ -229,6 +235,7 @@ export function useStagedScene(
 
     return () => {
       alive = false;
+      stopTrees?.();
       teardown?.();
       if (mounted) scene.remove(mounted);
       useStage.getState().setSceneRadius(0);

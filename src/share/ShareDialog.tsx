@@ -4,26 +4,34 @@ import { ChevronDown } from 'lucide-react';
 import { useProject, useResetShare, useSession, useSetShareDefaults, useSetShareSettings, useSetSharing } from '../api/queries';
 import { errorText } from '../api/client';
 import type { SharingResponse } from '../api/types';
-import { shareUrl } from '../lib/shareLink';
+import { embedSnippet, shareUrl } from '../lib/shareLink';
 import { sessionHandle } from '../lib/format';
 import { listCameras } from '../studio/cameras';
 import { useStudio } from '../studio/studioStore';
 import { Button } from '../ui/Button';
 import { ConfirmDialog, Dialog } from '../ui/Dialog';
 import { CopyField } from '../ui/CopyField';
-import { Toggle } from '../ui/Field';
+import { FormNotice, Toggle } from '../ui/Field';
 import { useToast } from '../ui/Toast';
+import { EXPIRY_CHOICES, expiryChoiceFor, expiryText, isLinkLive, shareState, type ShareExpiryDays, type ShareFlags } from './shareExpiry';
 import { parseShareSettings, shareSummary, toTemplate, type ShareSettings } from './shareSettings';
 import { ShareSettingsEditor } from './ShareSettingsEditor';
 import { SaveStatus } from './SaveStatus';
 import { useAutosave } from './useAutosave';
 
 /** What the dialog needs of a session: both the list rows and the detail carry it. */
-export interface ShareTarget {
+interface ShareTarget {
   id: string;
   isPublic: boolean;
   shareToken: string | null;
+  shareExpiresAtUtc: string | null;
+  /** Present on a session's detail; a list row does not carry them, and the dialog then reads them from the detail. */
+  shareIncludeNotes?: boolean;
+  shareAllowEmbed?: boolean;
 }
+
+/** New links last 30 days unless the owner picks otherwise. */
+const DEFAULT_EXPIRY: ShareExpiryDays = 30;
 
 /**
  * Makes one session public or private, shows its link, and sets what its visitors start with and
@@ -36,18 +44,39 @@ export function ShareDialog({ target, time, onClose }: { target: ShareTarget; ti
   const notify = useToast();
   const setSharing = useSetSharing(target.id);
   const reset = useResetShare(target.id);
-  const [sharing, setState] = useState<SharingResponse>({ isPublic: target.isPublic, shareToken: target.shareToken });
+  const [sharing, setState] = useState<Pick<SharingResponse, 'isPublic' | 'shareToken' | 'shareExpiresAtUtc'>>({ isPublic: target.isPublic, shareToken: target.shareToken, shareExpiresAtUtc: target.shareExpiresAtUtc });
+  const [expiry, setExpiry] = useState<ShareExpiryDays>(target.isPublic ? expiryChoiceFor(target) : DEFAULT_EXPIRY);
   const [confirmReset, setConfirmReset] = useState(false);
+  // What the server last said about the two flags; until it has, the session's own detail (a list row does not carry them).
+  const detail = useSession(target.id);
+  const [flags, setFlags] = useState<Required<ShareFlags> | null>(null);
+  const includeNotes = flags?.includeNotes ?? detail.data?.shareIncludeNotes ?? target.shareIncludeNotes ?? false;
+  const allowEmbed = flags?.allowEmbed ?? detail.data?.shareAllowEmbed ?? target.shareAllowEmbed ?? false;
+  const flagsKnown = flags !== null || detail.data !== undefined || target.shareIncludeNotes !== undefined;
 
-  const link = sharing.isPublic && sharing.shareToken ? shareUrl(window.location.origin, sharing.shareToken) : null;
+  const state = shareState(sharing);
+  const live = isLinkLive(sharing);
+  const link = live && sharing.shareToken ? shareUrl(window.location.origin, sharing.shareToken) : null;
 
-  const toggle = async (isPublic: boolean) => {
+  const apply = async (isPublic: boolean, days: ShareExpiryDays, message: string, change: ShareFlags = {}) => {
     try {
-      setState(await setSharing.mutateAsync(isPublic));
-      notify(isPublic ? 'Anyone with the link can now view this recording.' : 'This recording is private again.');
+      const saved = await setSharing.mutateAsync({ isPublic, expiresInDays: days, ...change });
+      setState(saved);
+      setFlags({ includeNotes: saved.includeNotes, allowEmbed: saved.allowEmbed });
+      notify(message);
     } catch (err) {
       notify(errorText(err), 'error');
     }
+  };
+
+  const toggle = (isPublic: boolean) =>
+    apply(isPublic, expiry, isPublic ? 'Anyone with the link can now view this recording.' : 'This recording is private again.');
+  // Sending the choice again while public restarts the countdown from now.
+  // The flags ride on the same request, which carries the expiry too, so the countdown restarts as well.
+  const setFlag = (change: ShareFlags, message: string) => apply(true, expiry, message, change);
+  const pick = (days: ShareExpiryDays) => {
+    setExpiry(days);
+    if (sharing.isPublic) void apply(true, days, days === null ? 'The link no longer expires.' : `The link now expires in ${days} days.`);
   };
 
   return (
@@ -68,13 +97,42 @@ export function ShareDialog({ target, time, onClose }: { target: ShareTarget; ti
         <div className="space-y-5">
           <div className="flex items-center justify-between gap-4">
             <label htmlFor="share-public" className="min-w-0 text-[14px] text-fg">
-              {sharing.isPublic ? 'Public' : 'Private'}
-              <span className="block text-[13px] text-fg-3">{sharing.isPublic ? 'Anyone with the link can view it.' : 'Only you can open it.'}</span>
+              {state === 'private' ? 'Private' : state === 'expired' ? 'Link expired' : 'Public'}
+              <span className="block text-[13px] text-fg-3">
+                {state === 'private' ? 'Only you can open it.' : state === 'expired' ? 'Visitors see a not-found page.' : 'Anyone with the link can view it.'}
+              </span>
             </label>
             <span className={setSharing.isPending ? 'pointer-events-none opacity-50' : undefined}>
               <Toggle id="share-public" label="Public link" checked={sharing.isPublic} onChange={(next) => void toggle(next)} />
             </span>
           </div>
+
+          {sharing.isPublic && (
+            <fieldset disabled={setSharing.isPending} className="space-y-2">
+              <legend className="text-[14px] text-fg">Link expires</legend>
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Link expires">
+                {EXPIRY_CHOICES.map((c) => (
+                  <label
+                    key={String(c.days)}
+                    className="cursor-pointer rounded-[var(--radius-control)] border border-rule bg-ink-1 px-3 py-1.5 text-[13px] text-fg-2 transition-colors hover:border-rule-strong has-[:checked]:border-accent/70 has-[:checked]:bg-accent/10 has-[:checked]:text-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent"
+                  >
+                    <input type="radio" name="share-expiry" className="sr-only" checked={expiry === c.days} onChange={() => pick(c.days)} />
+                    {c.label}
+                  </label>
+                ))}
+              </div>
+              <p className="text-[13px] text-fg-3">{expiryText(sharing)}. Changing this restarts the countdown from today.</p>
+            </fieldset>
+          )}
+
+          {state === 'expired' && (
+            <div className="space-y-3">
+              <FormNotice>This link has expired and no longer works. Renew it to share this recording again with the same link.</FormNotice>
+              <Button size="sm" loading={setSharing.isPending} onClick={() => void apply(true, expiry, 'The link was renewed.')}>
+                Renew link
+              </Button>
+            </div>
+          )}
 
           {link && (
             <div className="space-y-3">
@@ -85,7 +143,33 @@ export function ShareDialog({ target, time, onClose }: { target: ShareTarget; ti
             </div>
           )}
 
-          {sharing.isPublic && <ViewerSettings sessionId={target.id} time={time} />}
+          {live && (
+            <fieldset disabled={setSharing.isPending || !flagsKnown} className="space-y-4 border-t border-rule pt-4">
+              <legend className="sr-only">What the link includes</legend>
+              <FlagRow
+                id="share-notes"
+                title="Include notes"
+                body="Visitors see your notes on the timeline and in a Notes window. They cannot change them."
+                checked={includeNotes}
+                onChange={(next) => void setFlag({ includeNotes: next }, next ? 'Notes are now shared with the link.' : 'Notes are private again.')}
+              />
+              <FlagRow
+                id="share-embed"
+                title="Allow embedding"
+                body="Lets the recording be shown in an iframe on another website."
+                checked={allowEmbed}
+                onChange={(next) => void setFlag({ allowEmbed: next }, next ? 'The recording can be embedded.' : 'Embedding is turned off.')}
+              />
+              {allowEmbed && sharing.shareToken && (
+                <div className="space-y-2">
+                  <p className="text-[13px] text-fg-2">Paste this into the page that should show the replay.</p>
+                  <CopyField value={embedSnippet(window.location.origin, sharing.shareToken)} label="embed code" className="h-11 w-full" />
+                </div>
+              )}
+            </fieldset>
+          )}
+
+          {live && <ViewerSettings sessionId={target.id} time={time} />}
         </div>
       </Dialog>
 
@@ -101,6 +185,18 @@ export function ShareDialog({ target, time, onClose }: { target: ShareTarget; ti
         }}
       />
     </>
+  );
+}
+
+function FlagRow({ id, title, body, checked, onChange }: { id: string; title: string; body: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <label htmlFor={id} className="min-w-0 cursor-pointer text-[14px] text-fg">
+        {title}
+        <span className="block text-[13px] text-fg-3">{body}</span>
+      </label>
+      <Toggle id={id} label={title} checked={checked} onChange={onChange} />
+    </div>
   );
 }
 

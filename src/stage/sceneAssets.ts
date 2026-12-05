@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { clone as cloneWithSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { buildBoundsTrees } from '../viewer/core/bvh';
 import { disposeObject3D } from '../viewer/core/gltf';
 import { MbSurface } from '../viewer/core/mbSurface';
 import { loadedMoodySceneOf, type LoadedMoodyScene } from '../viewer/core/sceneExtensionPlugin';
@@ -107,7 +106,6 @@ export function acquireScene(
         // Before the bounds trees: a lightmapped mesh may be given a geometry with moved UVs.
         const moody = loadedMoodySceneOf(gltf);
         if (moody) created.game = { moody, surface: MbSurface.create(gltf.scene, moody), master: gltf.scene };
-        buildBoundsTrees(gltf.scene);
         created.root = gltf.scene;
         created.info = {
           json: (gltf.parser.json ?? {}) as Record<string, unknown>,

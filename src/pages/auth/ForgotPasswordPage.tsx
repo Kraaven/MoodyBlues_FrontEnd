@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 
 import { useAuth } from '../../auth/useAuth';
 import { safeRedirect } from '../../auth/redirect';
@@ -23,6 +23,7 @@ export function ForgotPasswordPage() {
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const { error, busy, run } = useSubmit();
+  const navigate = useNavigate();
 
   if (user) return <Navigate to={from} replace />;
 
@@ -33,7 +34,14 @@ export function ForgotPasswordPage() {
 
   const onReset = (e: FormEvent) => {
     e.preventDefault();
-    if (pending) void run(() => resetPassword(pending.email, code, newPassword));
+    if (!pending) return;
+    void run(async () => {
+      const result = await resetPassword(pending.email, code, newPassword);
+      // An administrator's password is changed without a session: the next step is a normal sign-in (with its code).
+      if (result.kind === 'signInRequired') {
+        navigate('/login', { replace: true, state: { from, email: result.email, notice: 'Your password was changed. Sign in with it now.' } });
+      }
+    });
   };
 
   if (pending) {
@@ -41,7 +49,7 @@ export function ForgotPasswordPage() {
       <AuthLayout title="Reset password">
         <h1 className="display text-[34px] leading-10 text-fg">Check your email</h1>
         <p className="mt-2 text-[15px] text-fg-2">
-          If <span className="break-all text-fg">{pending.email}</span> has an account, we sent it a 6-digit code.
+          If <span className="break-all text-fg">{pending.email}</span> has an account, we sent it a 8-digit code.
         </p>
 
         <form onSubmit={onReset} className="mt-9 space-y-6">

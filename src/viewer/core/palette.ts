@@ -17,22 +17,6 @@ export const PALETTE = {
   axisZ: '#8db3dd',
 } as const;
 
-/** Which CSS token each palette entry mirrors, for the drift test. */
-export const PALETTE_TOKENS: Record<keyof typeof PALETTE, string> = {
-  ink1: '--color-ink-1',
-  ink2: '--color-ink-2',
-  world0: '--color-world-0',
-  world1: '--color-world-1',
-  world2: '--color-world-2',
-  grid: '--color-world-grid',
-  gridStrong: '--color-world-grid-strong',
-  accent: '--color-accent',
-  fg: '--color-fg',
-  axisX: '--color-axis-x',
-  axisY: '--color-axis-y',
-  axisZ: '--color-axis-z',
-};
-
 /** Derived for 3D only (the hidden half of the selection outline); not a UI token. */
 export const ACCENT_DIM = '#6b4a14';
 

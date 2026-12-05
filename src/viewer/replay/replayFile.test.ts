@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { HEADER_SIZE, LogLevel, parseReplay, ReplayFormatError, ReplayObjectKind, type ReplayTrack } from './replayFile';
-import { toStrictFloat32Times } from './replayTracks';
 import { nextLogTime, previousLogTime } from '../../studio/logNav';
 import { buildReplay } from './testReplay';
 
-/** Checks tangent * segment length against the expected slopes, within one step of the value grid. */
+/** Checks the stored tangents (value change over their segment) against the written slopes times segment length, within one step of the value grid. */
 function expectTangents(track: ReplayTrack, ins: number[], outs: number[], grid: number) {
   const dim = track.dimension;
   const n = track.times.length;
@@ -13,8 +12,8 @@ function expectTangents(track: ReplayTrack, ins: number[], outs: number[], grid:
       const i = k * dim + c;
       const inDt = k > 0 ? track.times[k] - track.times[k - 1] : 0;
       const outDt = k < n - 1 ? track.times[k + 1] - track.times[k] : 0;
-      expect(Math.abs((track.inTangents[i] - (k > 0 ? ins[i] : 0)) * inDt)).toBeLessThanOrEqual(1 / grid);
-      expect(Math.abs((track.outTangents[i] - (k < n - 1 ? outs[i] : 0)) * outDt)).toBeLessThanOrEqual(1 / grid);
+      expect(Math.abs(track.inTangents[i] - (k > 0 ? ins[i] * inDt : 0))).toBeLessThanOrEqual(1 / grid);
+      expect(Math.abs(track.outTangents[i] - (k < n - 1 ? outs[i] * outDt : 0))).toBeLessThanOrEqual(1 / grid);
     }
   }
 }
@@ -68,6 +67,11 @@ describe('parseReplay', () => {
     expect(() => parseReplay(full.slice(0, HEADER_SIZE + 10))).toThrow(ReplayFormatError);
   });
 
+  it('rejects event types and object kinds it does not know', () => {
+    expect(() => parseReplay(buildReplay({ events: [{ time: 1, type: 99, objectId: 1 }] }))).toThrow(/unknown event type 99/);
+    expect(() => parseReplay(buildReplay({ objects: [{ id: 1, kind: 3 }] }))).toThrow(/unknown object kind 3/);
+  });
+
   it('rejects tables that point outside the file', () => {
     const buffer = buildReplay({ objects: [{ id: 1, kind: 0 }] });
     new DataView(buffer).setUint32(32, 1_000_000, true);
@@ -102,7 +106,7 @@ describe('parseReplay', () => {
     expect(position.dimension).toBe(3);
     expect(Array.from(position.times)).toEqual([0, 0.5, 1.5]);
     [0, 0, 0, -12.3456, 7.891, 0.0003, 100.5, -200.25, 3].forEach((v, i) => expect(position.values[i]).toBeCloseTo(v, 3));
-    // Tangents are quantized as slope * segment length, so compare the value change they contribute over their segment.
+    // Tangents are kept as the file stores them, slope * segment length, so compare that.
     expectTangents(position, [0, 0, 0, 2.5, -3.5, 0.001, 0, 0, 0], [24.6912, -15.782, 0.0006, 0, 0, 0, 0, 0, 0], 1e4);
 
     const rotation = replay.objectsById.get(1)!.rotation!;
@@ -110,7 +114,6 @@ describe('parseReplay', () => {
     expect(Array.from(rotation.times)).toEqual([0.0001, 0.5, 3.25]);
     [0, 0, 0, 1, 0, sqrtHalf, 0, sqrtHalf, 0.12345, -0.6789, 0.3, 0.6].forEach((v, i) => expect(Math.abs(rotation.values[i] - v)).toBeLessThanOrEqual(1 / 32768));
     expectTangents(rotation, [0, 0, 0, 0, 0.1, 0.2, 0.3, 0.4, -1, -2, -3, -4], [0.5, 0.25, 0.125, 0, 0.7, 0, 0, 0, 0, 0, 0, 0], 32768);
-    
 
     const scale = replay.objectsById.get(2)!.scale!;
     expect(Array.from(scale.times)).toEqual([0, 1]);
@@ -156,12 +159,14 @@ describe('parseReplay', () => {
   });
 });
 
-describe('toStrictFloat32Times', () => {
-  it('keeps times strictly increasing after float32 rounding', () => {
+describe('parseReplay times', () => {
+  it('keeps key times in float64, so keys closer than float32 can separate stay distinct', () => {
     const t = 3600 * 5;
-    const out = toStrictFloat32Times(Float64Array.from([t, t + 1e-5, t + 2e-5]));
-    expect(out[1]).toBeGreaterThan(out[0]);
-    expect(out[2]).toBeGreaterThan(out[1]);
+    const replay = parseReplay(buildReplay({ objects: [{ id: 1, kind: 0 }], tracks: [{ objectId: 1, channel: 0, times: [t, t + 1e-4, t + 2e-4], values: [0, 0, 0, 1, 0, 0, 2, 0, 0] }] }));
+    const times = replay.objectsById.get(1)!.position!.times;
+    expect(times).toBeInstanceOf(Float64Array);
+    expect(times[1]).toBeGreaterThan(times[0]);
+    expect(times[2]).toBeGreaterThan(times[1]);
   });
 });
 

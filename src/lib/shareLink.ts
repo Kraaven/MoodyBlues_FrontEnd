@@ -14,3 +14,13 @@ export function parseStartTime(value: string | null): number {
   const t = Number(value);
   return value !== null && Number.isFinite(t) && t > 0 ? t : 0;
 }
+
+/** The address of a shared session's embeddable player. */
+export function embedUrl(origin: string, token: string): string {
+  return `${origin}/embed/${encodeURIComponent(token)}`;
+}
+
+/** The `<iframe>` to paste into another page. */
+export function embedSnippet(origin: string, token: string): string {
+  return `<iframe src="${embedUrl(origin, token)}" width="800" height="450" style="border:0" allow="fullscreen" allowfullscreen loading="lazy" title="MoodyBlues replay"></iframe>`;
+}

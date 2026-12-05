@@ -20,7 +20,7 @@ export function GameBackdrop({ moody, sunDirection, tier }: { moody: MoodyScene;
   useEffect(() => {
     const generator = new THREE.PMREMGenerator(gl);
     const sky = createSkyScene(moody.sky, moody.ambientCube, sunDirection);
-    const target = generator.fromScene(sky, 0, 0.1, 100, { size: tier === 'simple' ? 256 : 512 });
+    const target = generator.fromScene(sky, 0, 0.1, 100, { size: tier === 'low' ? 256 : 512 });
     disposeSkyScene(sky);
     generator.dispose();
     scene.background = target.texture;

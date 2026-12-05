@@ -241,22 +241,6 @@ export function collectGeometries(root: THREE.Object3D): GeometryEntry[] {
   return [...found.values()].sort((a, b) => b.vertexCount - a.vertexCount);
 }
 
-/** The scene's vertices counted three ways, as glb-viewer-core's Info does. */
-export function vertexStats(root: THREE.Object3D): { model: number; regular: number; instanced: number } {
-  let model = 0;
-  let regular = 0;
-  let instanced = 0;
-  root.traverse((node) => {
-    const mesh = node as THREE.Mesh;
-    const count = mesh.geometry?.attributes?.position?.count;
-    if (!mesh.isMesh || count === undefined) return;
-    model += count;
-    if ((mesh as THREE.InstancedMesh).isInstancedMesh) instanced += count * (mesh as THREE.InstancedMesh).count;
-    else regular += count;
-  });
-  return { model, regular, instanced };
-}
-
 // ---- Materials ----------------------------------------------------------------------------------
 
 interface MaterialRow {

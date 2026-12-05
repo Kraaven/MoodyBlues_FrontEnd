@@ -23,10 +23,10 @@ function readSettings(): ViewSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_VIEW_SETTINGS;
-    // Only the keys that still exist: a stored `wireframe` or `axes` from an older version is dropped.
     const stored = JSON.parse(raw) as Record<string, unknown>;
-    const known = Object.fromEntries(Object.entries(stored).filter(([k]) => k in DEFAULT_VIEW_SETTINGS));
-    return { ...DEFAULT_VIEW_SETTINGS, ...known, look: readLook(known.look) };
+    // Only known keys: anything else in storage is ignored.
+    const known = Object.fromEntries(Object.entries(stored).filter(([key]) => key in DEFAULT_VIEW_SETTINGS));
+    return { ...DEFAULT_VIEW_SETTINGS, ...known, look: readLook(stored.look) };
   } catch {
     return DEFAULT_VIEW_SETTINGS;
   }

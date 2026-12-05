@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, MoreHorizontal, Share2, RotateCw, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, MoreHorizontal, Pin, PinOff, Share2, RotateCw, Trash2, TriangleAlert } from 'lucide-react';
 import type { SessionSummary } from '../../api/types';
-import { useDeleteSession, useRecompileSession } from '../../api/queries';
+import { useDeleteSession, useRecompileSession, useSetPinned } from '../../api/queries';
 import { errorText } from '../../api/client';
 import { ActivityGlyph } from '../../ui/ActivityGlyph';
 import { ShareDialog } from '../../share/ShareDialog';
@@ -10,9 +10,13 @@ import { SessionStatusLabel, Tag } from '../../ui/Chip';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { IconButton } from '../../ui/Button';
 import { Menu } from '../../ui/Menu';
+import { SessionLabel, TagChips } from '../../ui/SessionMeta';
 import { Tooltip } from '../../ui/Tooltip';
 import { useToast } from '../../ui/Toast';
 import { cn } from '../../ui/cn';
+import { retentionNote } from '../../lib/retention';
+import { metadataLine } from '../../lib/sessionMeta';
+import { shareState } from '../../share/shareExpiry';
 import { formatBytes, formatCaptured, formatCount, formatDateTime, formatDuration, sessionHandle } from '../../lib/format';
 
 const PAGE = 10;
@@ -30,6 +34,13 @@ function LogSummary({ session: s }: { session: SessionSummary }) {
   );
 }
 
+/** "Deleted on <date>" (a warning inside a week) for an unpinned session the retention job will remove. A pinned one shows the Kept tag instead. */
+function DeleteNote({ session }: { session: SessionSummary }) {
+  const note = retentionNote(session);
+  if (!note || note.kind !== 'deletes') return null;
+  return <span className={note.soon ? 'text-caution' : undefined}> · {note.text}</span>;
+}
+
 /**
  * A scene version's recorded sessions. Each row leads with the session's handle and state, shows the
  * shape of the session (its activity glyph, from the backend), and opens the 3D player when chosen. Live recordings
@@ -39,6 +50,7 @@ export function RecordingsTable({ sessions, sessionHref, nested = false }: { ses
   const notify = useToast();
   const recompile = useRecompileSession();
   const remove = useDeleteSession();
+  const setPinned = useSetPinned();
   const [toDelete, setToDelete] = useState<SessionSummary | null>(null);
   const [toShare, setToShare] = useState<SessionSummary | null>(null);
   const [page, setPage] = useState(0);
@@ -57,6 +69,12 @@ export function RecordingsTable({ sessions, sessionHref, nested = false }: { ses
       notify(errorText(err), 'error');
     }
   };
+
+  const onPin = (s: SessionSummary) =>
+    setPinned.mutate(
+      { sessionId: s.id, pinned: !s.pinned },
+      { onSuccess: (pin) => notify(pin.pinned ? 'Kept. This recording is not deleted automatically.' : 'No longer kept.'), onError: (err) => notify(errorText(err), 'error') },
+    );
 
   const grid = 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-6 md:grid-cols-[minmax(220px,1.4fr)_170px_minmax(90px,0.6fr)_80px_minmax(130px,0.8fr)_40px]';
 
@@ -78,7 +96,8 @@ export function RecordingsTable({ sessions, sessionHref, nested = false }: { ses
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <SessionStatusLabel status={s.status} />
-                  {s.isPublic && <Tag tone="accent">Public</Tag>}
+                  {s.isPublic && (shareState(s) === 'expired' ? <Tag tone="caution">Link expired</Tag> : <Tag tone="accent">Public</Tag>)}
+                  {s.pinned && <Tag>Kept</Tag>}
                 </div>
                 {s.status === 'Failed' && s.errorMessage ? (
                   <p className="truncate text-[12px] text-danger" title={s.errorMessage}>
@@ -86,8 +105,16 @@ export function RecordingsTable({ sessions, sessionHref, nested = false }: { ses
                   </p>
                 ) : (
                   <p className="truncate text-[12px] text-fg-3">
+                    {metadataLine(s.metadata) && <>{metadataLine(s.metadata)} · </>}
                     {formatCount(s.objectCount)} objects{s.spawnCount > 0 && ` · ${formatCount(s.spawnCount)} spawned`} · {formatBytes(s.replaySizeBytes + s.rawLogSizeBytes)}
+                    <DeleteNote session={s} />
                   </p>
+                )}
+                {(s.metadata.label || s.metadata.tags.length > 0) && (
+                  <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12px]">
+                    <SessionLabel metadata={s.metadata} />
+                    <TagChips tags={s.metadata.tags} />
+                  </div>
                 )}
               </div>
               {s.status === 'Ready' && !s.endedCleanly && (
@@ -115,6 +142,7 @@ export function RecordingsTable({ sessions, sessionHref, nested = false }: { ses
                 }
                 items={[
                   { label: 'Share…', icon: Share2, onSelect: () => setToShare(s) },
+                  { label: s.pinned ? 'Stop keeping' : 'Keep this recording', icon: s.pinned ? PinOff : Pin, onSelect: () => onPin(s) },
                   // Only a build that failed can be rebuilt; a good replay is never rebuilt from here.
                   ...(s.status === 'Failed' ? [{ label: 'Rebuild replay', icon: RotateCw, onSelect: () => void onRecompile(s.id) }] : []),
                   { label: 'Delete session', icon: Trash2, danger: true, separated: true, onSelect: () => setToDelete(s) },

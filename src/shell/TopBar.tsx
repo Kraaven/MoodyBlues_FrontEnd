@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, LogOut, Plus, UserRound } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, CircleHelp, LogOut, Plus, Settings, ShieldCheck, UserRound } from 'lucide-react';
 import { useProjects } from '../api/queries';
 import { useAuth } from '../auth/useAuth';
 import { Mark, Wordmark } from '../ui/Logo';
@@ -33,9 +33,13 @@ function AccountMenu() {
         </IconButton>
       }
       items={[
+        { label: 'Account', icon: Settings, onSelect: () => navigate('/account') },
+        { label: 'Documentation', icon: BookOpen, onSelect: () => navigate('/docs') },
+        ...(user?.isAdmin ? [{ label: 'Admin', icon: ShieldCheck, onSelect: () => navigate('/admin') }] : []),
         {
           label: 'Sign out',
           icon: LogOut,
+          separated: true,
           onSelect: () => {
             void logout().then(() => navigate('/login'));
           },
@@ -73,7 +77,7 @@ function ProjectSwitcher({ label }: { label: string }) {
  */
 export function TopBar({ crumbs = [], live, liveHref, className }: { crumbs?: Crumb[]; live?: boolean; liveHref?: string; className?: string }) {
   return (
-    <header className={cn('sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-ink-2/95 px-4 backdrop-blur-md sm:px-6', className)}>
+    <header className={cn('sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-ink-2/95 px-4 sm:px-6', className)}>
       <Link to="/projects" aria-label="MoodyBlues home" className="flex shrink-0 items-center gap-2.5">
         <Mark className="text-[24px]" live={live} />
         <Wordmark className="max-sm:hidden" />
@@ -111,6 +115,14 @@ export function TopBar({ crumbs = [], live, liveHref, className }: { crumbs?: Cr
             Recording
           </Link>
         )}
+        <Link
+          to="/docs"
+          aria-label="Documentation"
+          title="Documentation"
+          className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-fg-2 transition-colors duration-[140ms] hover:bg-ink-3 hover:text-fg max-sm:hidden"
+        >
+          <CircleHelp className="h-5 w-5" strokeWidth={1.6} />
+        </Link>
         <AccountMenu />
       </div>
     </header>

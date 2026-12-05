@@ -2,38 +2,39 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { lightBakeOf, lightEnabled } from '../core/lightRules';
 import type { Look } from '../core/look';
-import { ReplayObjectKind, type Replay, type ReplayObject, type ReplayTrack } from './replayFile';
-import { quaternionTrack, vectorTrack, visibilityTrack } from './replayTracks';
+import { DriverSet, NodeDriver } from './nodeDriver';
+import { ReplayObjectKind, type Replay, type ReplayObject } from './replayFile';
+import { upperBound } from './trackCursor';
 
 /**
  * Plays a compiled session replay on top of the scene GLB it was recorded in.
  *
- * Every recorded object gets its own `AnimationClip` (position, rotation, scale and visibility
- * tracks) and its own action on one shared `AnimationMixer`, so all objects play in sync from one
- * clock. The transform curves come straight from the replay file and are already in glTF space,
- * the same space as the GLB's nodes, so they are applied as-is.
+ * The transform curves come straight from the replay file and are already in glTF space, the
+ * same space as the GLB's nodes, so they are applied as-is. Each recorded object with position,
+ * rotation or scale tracks gets a {@link NodeDriver}, which evaluates the file's cubic Hermite
+ * keys with a {@link TrackCursor} per track and writes the node's `position`, `quaternion` and
+ * `scale`. A track that holds one value is skipped once that value is written, and a node whose
+ * tracks all hold stops recomputing its matrix until one of them moves again, so a frame costs
+ * only what is moving.
  *
- * Three things a glTF-style clip cannot express are handled here:
+ * Things that are not transforms are one time-sorted list of events walked from the last
+ * playhead position, so a frame costs only the changes it crosses:
+ * - **Visibility.** Show, Hide and deletion. Three.js hides a node's whole subtree when it is
+ *   invisible, which is the cascade the protocol requires.
  * - **Spawns.** A spawned object is a clone of its template node, created when the playhead enters
  *   its lifetime and removed when it leaves, so only objects alive at the current time exist.
  *   Removed clones go to a per-template pool.
  * - **Spawned parts** (protocol v3). A clone's descendants are recorded objects of their own
  *   (kind 2): each is the clone's copy of one template node, found by walking the template and
- *   the clone in parallel. Their actions live and die with the clone. Bones are ordinary parts,
+ *   the clone in parallel. Their drivers live and die with the clone. Bones are ordinary parts,
  *   and skinned templates are cloned with SkeletonUtils so each clone deforms with its own bones.
- * - **Reparenting.** Each frame, every object whose parent changes during the session is moved to
- *   the parent it has at the current time. Tracks hold local transforms, so `add()` (not
- *   `attach()`) is correct.
+ * - **Reparenting.** An object whose parent changes during the session is moved to the parent it
+ *   has at the current time. Tracks hold local transforms, so `add()` (not `attach()`) is correct.
  *
- * Only what actually changes costs anything per frame. A scene object gets an action only if it has
- * a track that varies (a flat transform track is applied once; a visibility list that never flips
- * is the node's own state), and a scene node that is never animated or reparented stops recomputing
- * its local matrix (`matrixAutoUpdate` off after one `updateMatrix`). World matrices still follow
- * their parents, so children of a moving node move with it. Spawned clones are always dynamic.
- *
- * Time is absolute: `seek(t)` and playback both end in `mixer.setTime(t)`, so scrubbing is a pure
- * function of the playhead with no accumulated state. Clip durations run past the end of the
- * session so actions never reach their "finished" state, which would otherwise pause them.
+ * Time is absolute: playback and `seek(t)` both end in the same state for the same t. Playing
+ * forward walks the lists; going backward, or jumping far, rebuilds the state at t by binary
+ * search. A scene node that is neither driven nor reparented stops recomputing its local matrix
+ * (`matrixAutoUpdate` off after one `updateMatrix`); world matrices still follow their parents.
  */
 export class ReplayPlayer {
   readonly replay: Replay;
@@ -43,30 +44,45 @@ export class ReplayPlayer {
   speed = 1;
 
   private readonly root: THREE.Object3D;
-  private readonly mixer: THREE.AnimationMixer;
   private readonly sceneNodes = new Map<number, THREE.Object3D>();
   private readonly originalParents = new Map<number, THREE.Object3D>();
-  private readonly clips = new Map<number, THREE.AnimationClip>();
+  /** Spawned objects by spawn time, so a parent is always created before what is spawned under it. */
   private readonly spawned: ReplayObject[] = [];
   /** Spawned root id -> its parts. */
   private readonly partsByRoot = new Map<number, ReplayObject[]>();
   private readonly liveClones = new Map<number, LiveClone>();
   /** Part id -> its node inside the live clone. */
   private readonly liveParts = new Map<number, THREE.Object3D>();
+  /** Part id -> the parent its node has inside its clone, for putting it back. */
+  private readonly partHomes = new Map<number, THREE.Object3D>();
   private readonly clonePool = new Map<number, PooledClone[]>();
   /** objectId -> parent changes sorted by time (parent 0 = scene root). */
-  private readonly parentChanges = new Map<number, { time: number; parent: number }[]>();
-  /** The scene's own lights, and the ones a visibility track drives (which the mixer would switch back on). */
+  private readonly parentChanges = new Map<number, ParentChange[]>();
+  /** objectId -> the parent in effect now (absent: the object's own parent), for objects with parent changes. */
+  private readonly currentParent = new Map<number, number>();
+  /** objectId -> its visibility over time, for objects whose visibility changes. */
+  private readonly visibility = new Map<number, VisibilityList>();
+  /** Every lifecycle change of the session, sorted by time. */
+  private readonly events: EventList;
+  /** Events before this index have been applied. */
+  private eventCursor = 0;
+  private readonly drivers: DriverSet;
+  /** The scene's own lights, and the ones a visibility list drives (the scene-lights setting must still hold for them). */
   private readonly lights: THREE.Object3D[] = [];
-  private readonly drivenLights: THREE.Object3D[] = [];
+  private readonly drivenLights = new Map<THREE.Object3D, number>();
   private showSceneLights = true;
   private lightLook: Look = 'studio';
+  private appliedTime = 0;
+  /** Set when something visible changed during the current {@link apply}. */
+  private moved = false;
 
   constructor(gltfScene: THREE.Object3D, replay: Replay) {
     this.root = gltfScene;
     this.replay = replay;
     this.duration = replay.durationSeconds;
-    this.mixer = new THREE.AnimationMixer(gltfScene);
+    this.drivers = new DriverSet((node) => {
+      if (!this.moved && ReplayPlayer.isEffectivelyVisible(node)) this.moved = true;
+    });
 
     gltfScene.traverse((node) => {
       // A skinned mesh's bounding sphere is computed once, from its pose at that moment; once
@@ -96,69 +112,39 @@ export class ReplayPlayer {
       this.partsByRoot.set(rootId, list);
     }
 
-    const visibility = this.buildVisibilityChanges();
-    const clipDuration = this.duration + 1;
+    for (const obj of replay.objects) if (obj.kind === ReplayObjectKind.Spawned) this.spawned.push(obj);
+    this.spawned.sort((a, b) => a.spawnTime - b.spawnTime);
 
-    // Scene nodes whose local matrix changes (an animated transform, or a new parent).
-    const dynamic = new Set<THREE.Object3D>();
+    for (const [id, list] of this.buildVisibility()) this.visibility.set(id, list);
+    this.events = this.buildEvents();
 
+    // Scene nodes with something to drive; the rest never change their own matrix.
+    const driven = new Set<THREE.Object3D>();
     for (const obj of replay.objects) {
-      const isScene = obj.kind === ReplayObjectKind.Scene;
-      const node = isScene ? this.sceneNodes.get(obj.objectId) : undefined;
-      const tracks: THREE.KeyframeTrack[] = [];
-      let moves = false;
-      if (obj.position) {
-        if (isScene && node && isFlat(obj.position)) node.position.fromArray(obj.position.values);
-        else {
-          tracks.push(vectorTrack('.position', obj.position));
-          moves = true;
-        }
+      if (obj.kind !== ReplayObjectKind.Scene) continue;
+      const node = this.sceneNodes.get(obj.objectId);
+      if (!node) continue;
+      const driver = new NodeDriver(node, obj);
+      if (driver.hasTracks) {
+        this.drivers.add(driver);
+        driven.add(node);
       }
-      if (obj.rotation) {
-        if (isScene && node && isFlat(obj.rotation)) node.quaternion.fromArray(obj.rotation.values);
-        else {
-          tracks.push(quaternionTrack(obj.rotation));
-          moves = true;
-        }
-      }
-      if (obj.scale) {
-        if (isScene && node && isFlat(obj.scale)) node.scale.fromArray(obj.scale.values);
-        else {
-          tracks.push(vectorTrack('.scale', obj.scale));
-          moves = true;
-        }
-      }
-      const vis = visibility.get(obj.objectId);
-      if (vis && flips(vis)) tracks.push(visibilityTrack(vis));
-      if (tracks.length > 0) this.clips.set(obj.objectId, new THREE.AnimationClip(`object-${obj.objectId}`, clipDuration, tracks));
-
-      if (obj.kind === ReplayObjectKind.Spawned) {
-        this.spawned.push(obj);
-      } else if (isScene) {
-        const clip = this.clips.get(obj.objectId);
-        if (node && clip) {
-          this.mixer.clipAction(clip, node).play();
-          if (this.lights.includes(node)) this.drivenLights.push(node);
-        }
-        if (node && (moves || this.parentChanges.has(obj.objectId))) dynamic.add(node);
-      }
+      if (this.visibility.has(obj.objectId) && this.lights.includes(node)) this.drivenLights.set(node, obj.objectId);
     }
-    for (const id of this.parentChanges.keys()) {
-      const node = this.sceneNodes.get(id);
-      if (node) dynamic.add(node);
-    }
-
     gltfScene.traverse((node) => {
-      if (dynamic.has(node)) return;
+      if (driven.has(node)) return;
       node.updateMatrix();
       node.matrixAutoUpdate = false;
     });
 
-    this.apply(0);
+    this.rebuild(0);
   }
 
-  /** Advances playback by a frame's real-time delta. */
-  update(deltaSeconds: number): void {
+  /**
+   * Advances playback by a frame's real-time delta. Returns whether anything visible changed this
+   * frame: a node moved, appeared, disappeared or was reparented.
+   */
+  update(deltaSeconds: number): boolean {
     if (this.playing) {
       const next = this.currentTime + Math.min(deltaSeconds, 1) * this.speed;
       if (next >= this.duration) {
@@ -168,23 +154,24 @@ export class ReplayPlayer {
         this.currentTime = next;
       }
     }
-    this.apply(this.currentTime);
+    return this.apply(this.currentTime);
   }
 
   /**
-   * Show or hide the scene's own lights. A light the replay switches on and off is put back by the
-   * mixer on every frame, so those are held off after it has run.
+   * Show or hide the scene's own lights. A light the replay switches on and off follows its
+   * visibility list as long as the setting allows it.
    */
   setSceneLights(on: boolean, look: Look): void {
     this.showSceneLights = on;
     this.lightLook = look;
     for (const light of this.lights) light.visible = lightEnabled(light, on, look);
-    if (this.drivenLights.length > 0) this.apply(this.currentTime);
+    for (const [light, id] of this.drivenLights) this.applyVisibilityAt(id, light, this.appliedTime);
   }
 
-  seek(time: number): void {
+  /** Moves the playhead to a time. Returns whether anything visible changed, like {@link update}. */
+  seek(time: number): boolean {
     this.currentTime = Math.min(Math.max(time, 0), this.duration);
-    this.apply(this.currentTime);
+    return this.apply(this.currentTime);
   }
 
   /** Is this node (and every ancestor) visible right now? For picking. */
@@ -230,31 +217,114 @@ export class ReplayPlayer {
   }
 
   dispose(): void {
-    this.mixer.stopAllAction();
     for (const [id, live] of this.liveClones) this.removeClone(id, live, false);
     this.liveClones.clear();
     this.liveParts.clear();
-    for (const clip of this.clips.values()) this.mixer.uncacheClip(clip);
+    this.partHomes.clear();
+    this.drivers.clear();
     this.clonePool.clear();
   }
 
   // ---------------------------------------------------------------------------------------------
 
-  private apply(t: number): void {
-    this.updateSpawns(t);
-    this.updateParents(t);
-    this.mixer.setTime(t);
-    // The mixer turned them back on; the scene-lights setting and (game look) a baked light keep them off.
-    for (const light of this.drivenLights) if (!this.showSceneLights || (this.lightLook === 'game' && lightBakeOf(light) === 'baked')) light.visible = false;
+  /** Puts the scene at time t. Returns whether anything visible changed. */
+  private apply(t: number): boolean {
+    if (t === this.appliedTime) return false;
+    this.moved = false;
+    const events = this.events;
+    // Past the last event the list is simply exhausted; a long jump costs less as a rebuild than as a walk.
+    const end = t >= this.appliedTime ? upperBound(events.times, t, this.eventCursor, events.times.length) : 0;
+    if (t < this.appliedTime || end - this.eventCursor > MAX_WALKED_EVENTS) {
+      this.rebuild(t);
+    } else {
+      this.runEvents(this.eventCursor, end, t);
+      this.eventCursor = end;
+      this.drivers.step(t);
+      this.appliedTime = t;
+    }
+    return this.moved;
   }
 
-  private updateSpawns(t: number): void {
-    for (const obj of this.spawned) {
-      const alive = t >= obj.spawnTime && (obj.deleteTime < 0 || t < obj.deleteTime);
-      const live = this.liveClones.get(obj.objectId);
-      if (alive && !live) this.spawn(obj, t);
-      else if (!alive && live) this.removeClone(obj.objectId, live, true);
+  /** Rebuilds every piece of state for time t from scratch, finding positions by binary search. */
+  private rebuild(t: number): void {
+    this.moved = true;
+    this.eventCursor = upperBound(this.events.times, t, 0, this.events.times.length);
+
+    for (const [id, changes] of this.parentChanges) {
+      const parent = parentAt(changes, t);
+      if (parent === undefined) this.currentParent.delete(id);
+      else this.currentParent.set(id, parent);
     }
+
+    for (const obj of this.spawned) {
+      const live = this.liveClones.get(obj.objectId);
+      if (live && !isSpawnAlive(obj, t)) this.removeClone(obj.objectId, live, true);
+    }
+    for (const obj of this.spawned) {
+      if (isSpawnAlive(obj, t) && !this.liveClones.has(obj.objectId)) this.spawn(obj, t);
+    }
+
+    for (const [id, list] of this.visibility) {
+      const node = this.getObject(id);
+      if (node) this.setVisible(node, visibleAt(list, t));
+    }
+    this.settleParents();
+
+    this.drivers.seek(t);
+    this.appliedTime = t;
+  }
+
+  /** Applies events [from, to) in order. `t` is the time being played to. */
+  private runEvents(from: number, to: number, t: number): void {
+    const { types, objectIds, args } = this.events;
+    let lifetimeChanged = false;
+    for (let i = from; i < to; i++) {
+      const id = objectIds[i];
+      switch (types[i]) {
+        case EventType.Hide:
+        case EventType.Show: {
+          const node = this.getObject(id);
+          if (node) this.setVisible(node, types[i] === EventType.Show);
+          break;
+        }
+        case EventType.Spawn: {
+          const obj = this.replay.objectsById.get(id);
+          if (obj && !this.liveClones.has(id)) this.spawn(obj, t);
+          lifetimeChanged = true;
+          break;
+        }
+        case EventType.Despawn: {
+          const live = this.liveClones.get(id);
+          if (live) this.removeClone(id, live, true);
+          lifetimeChanged = true;
+          break;
+        }
+        case EventType.Reparent:
+          this.currentParent.set(id, args[i]);
+          if (this.attach(id)) this.moved = true;
+          break;
+      }
+    }
+    // Objects parented under a clone follow its coming and going.
+    if (lifetimeChanged) this.settleParents();
+  }
+
+  /** Sets a node's own visibility. A driven light also needs the scene-lights setting to allow it. */
+  private setVisible(node: THREE.Object3D, visible: boolean): void {
+    if (this.drivenLights.has(node)) visible = visible && this.lightAllowed(node);
+    if (node.visible === visible) return;
+    node.visible = visible;
+    this.moved = true;
+  }
+
+  private lightAllowed(light: THREE.Object3D): boolean {
+    return this.showSceneLights && !(this.lightLook === 'game' && lightBakeOf(light) === 'baked');
+  }
+
+  /** Puts a node's visibility where its list says it is at time t (nothing for an object whose visibility never changes). */
+  private applyVisibilityAt(id: number, node: THREE.Object3D, t: number): void {
+    const list = this.visibility.get(id);
+    if (list) this.setVisible(node, visibleAt(list, t));
   }
 
   private spawn(obj: ReplayObject, t: number): void {
@@ -265,7 +335,7 @@ export class ReplayPlayer {
     pooled.node.userData = { ...pooled.node.userData, objectId: obj.objectId, isHidden: false };
     pooled.node.visible = true;
 
-    const actions: THREE.AnimationAction[] = [];
+    const drivers: NodeDriver[] = [];
     const parts: { id: number; node: THREE.Object3D; parent: THREE.Object3D }[] = [];
 
     for (const part of this.partsByRoot.get(obj.objectId) ?? []) {
@@ -273,36 +343,41 @@ export class ReplayPlayer {
       if (!node || !node.parent) continue;
       node.userData = { ...node.userData, objectId: part.objectId };
       this.liveParts.set(part.objectId, node);
+      this.partHomes.set(part.objectId, node.parent);
       parts.push({ id: part.objectId, node, parent: node.parent });
     }
 
-    this.resolveParent(this.parentAt(obj, t)).add(pooled.node);
+    this.resolveParent(this.currentParent.get(obj.objectId) ?? obj.initialParentObjectId).add(pooled.node);
+    pooled.node.matrixWorldNeedsUpdate = true;
 
-    const rootClip = this.clips.get(obj.objectId);
-    if (rootClip) actions.push(this.mixer.clipAction(rootClip, pooled.node));
-    for (const part of parts) {
-      const clip = this.clips.get(part.id);
-      if (clip) actions.push(this.mixer.clipAction(clip, part.node));
+    const members = [{ obj, node: pooled.node }];
+    for (const part of parts) members.push({ obj: this.replay.objectsById.get(part.id)!, node: part.node });
+    for (const { obj: member, node } of members) {
+      const driver = new NodeDriver(node, member);
+      if (driver.hasTracks) {
+        this.drivers.add(driver);
+        drivers.push(driver);
+      }
+      this.applyVisibilityAt(member.objectId, node, t);
     }
-    for (const action of actions) action.play();
 
-    this.liveClones.set(obj.objectId, { node: pooled.node, templateId: obj.templateObjectId, pooled, actions, parts });
+    this.liveClones.set(obj.objectId, { node: pooled.node, templateId: obj.templateObjectId, pooled, drivers, parts });
+    this.moved = true;
   }
 
   private removeClone(objectId: number, live: LiveClone, pool: boolean): void {
-    for (const action of live.actions) {
-      action.stop();
-      this.mixer.uncacheAction(action.getClip(), action.getRoot());
-    }
+    for (const driver of live.drivers) this.drivers.remove(driver);
     // Put parts that were reparented elsewhere back inside the clone, so the pooled clone is whole.
     for (const part of live.parts) {
       if (part.node.parent !== part.parent) part.parent.add(part.node);
       const { objectId: _id, ...rest } = part.node.userData;
       part.node.userData = rest;
       this.liveParts.delete(part.id);
+      this.partHomes.delete(part.id);
     }
     live.node.removeFromParent();
     this.liveClones.delete(objectId);
+    this.moved = true;
     if (!pool) return;
 
     live.pooled.reset();
@@ -352,42 +427,32 @@ export class ReplayPlayer {
     return { node, byTemplateId, reset };
   }
 
-  private updateParents(t: number): void {
-    for (const [objectId, changes] of this.parentChanges) {
-      const node = this.getObject(objectId);
-      if (!node) continue;
-
-      let parentId: number | null = null;
-      for (const change of changes) {
-        if (change.time <= t) parentId = change.parent;
-        else break;
-      }
-
-      let desired: THREE.Object3D;
-      if (parentId === null) {
-        const obj = this.replay.objectsById.get(objectId);
-        if (obj && obj.kind === ReplayObjectKind.SpawnedPart) {
-          desired = this.liveClones.get(this.spawnRootOf(obj) ?? -1)?.parts.find((p) => p.id === objectId)?.parent ?? node.parent ?? this.root;
-        } else if (obj && obj.kind === ReplayObjectKind.Spawned) {
-          desired = this.resolveParent(obj.initialParentObjectId);
-        } else {
-          desired = this.originalParents.get(objectId) ?? this.root;
-        }
-      } else {
-        desired = this.resolveParent(parentId);
-      }
-
-      if (node.parent !== desired && desired !== node && !isDescendant(desired, node)) desired.add(node);
-    }
+  /** Moves every object that has parent changes to the parent it should have now. */
+  private settleParents(): void {
+    for (const id of this.parentChanges.keys()) this.attach(id);
   }
 
-  private parentAt(obj: ReplayObject, t: number): number {
-    let parent = obj.initialParentObjectId;
-    for (const change of this.parentChanges.get(obj.objectId) ?? []) {
-      if (change.time <= t) parent = change.parent;
-      else break;
+  /** Puts an object's node under the parent it should have now. Returns whether it moved. */
+  private attach(objectId: number): boolean {
+    const node = this.getObject(objectId);
+    if (!node) return false;
+
+    const parentId = this.currentParent.get(objectId);
+    let desired: THREE.Object3D;
+    if (parentId !== undefined) {
+      desired = this.resolveParent(parentId);
+    } else {
+      const obj = this.replay.objectsById.get(objectId);
+      if (obj?.kind === ReplayObjectKind.SpawnedPart) desired = this.partHomes.get(objectId) ?? node.parent ?? this.root;
+      else if (obj?.kind === ReplayObjectKind.Spawned) desired = this.resolveParent(obj.initialParentObjectId);
+      else desired = this.originalParents.get(objectId) ?? this.root;
     }
-    return parent;
+
+    if (node.parent === desired || desired === node || isDescendant(desired, node)) return false;
+    desired.add(node);
+    // A frozen node does not mark itself, and its new parent's world matrix may be current.
+    node.matrixWorldNeedsUpdate = true;
+    return true;
   }
 
   private resolveParent(parentId: number): THREE.Object3D {
@@ -409,14 +474,13 @@ export class ReplayPlayer {
   }
 
   /**
-   * Per object, the visibility changes over the session as step keys. Scene objects start as
-   * the GLB says (inactive GameObjects are exported with `isHidden`); spawned objects start
+   * Per object whose visibility ever changes, its visibility over the session. Scene objects start
+   * as the GLB says (inactive GameObjects are exported with `isHidden`); spawned objects start
    * visible at their spawn, and their parts as their template node is. Hide/Show set the object's
-   * own flag; three.js hides a node's whole subtree when it is invisible, which is the cascade the
-   * protocol requires. Deletion (including the cascade to descendants, precomputed by the backend)
-   * hides the object for good.
+   * own flag. Deletion (including the cascade to descendants, precomputed by the backend) hides
+   * the object for good. An object whose visibility never changes is left as it is.
    */
-  private buildVisibilityChanges(): Map<number, { time: number; visible: boolean }[]> {
+  private buildVisibility(): Map<number, VisibilityList> {
     const changes = new Map<number, { time: number; visible: boolean }[]>();
     const get = (id: number) => {
       let list = changes.get(id);
@@ -449,9 +513,84 @@ export class ReplayPlayer {
       if (obj.deleteTime >= 0) get(obj.objectId).push({ time: obj.deleteTime, visible: false });
     }
 
-    for (const list of changes.values()) list.sort((a, b) => a.time - b.time);
-    return changes;
+    const lists = new Map<number, VisibilityList>();
+    for (const [id, list] of changes) {
+      list.sort((a, b) => a.time - b.time);
+      // Equal times keep the last entry; entries that change nothing are dropped.
+      const times: number[] = [];
+      const visible: boolean[] = [];
+      for (const entry of list) {
+        if (times.length > 0 && entry.time <= times[times.length - 1]) {
+          visible[visible.length - 1] = entry.visible;
+        } else {
+          times.push(entry.time);
+          visible.push(entry.visible);
+        }
+      }
+      if (visible.some((v) => v !== visible[0])) lists.set(id, { times: Float64Array.from(times), visible: Uint8Array.from(visible, (v) => (v ? 1 : 0)) });
+    }
+    return lists;
   }
+
+  /** One list of everything that changes over the session, sorted by time. */
+  private buildEvents(): EventList {
+    const entries: { time: number; type: EventType; objectId: number; arg: number }[] = [];
+
+    for (const [id, list] of this.visibility) {
+      // The first entry is the starting state (rebuilt from the list, not replayed).
+      for (let i = 1; i < list.times.length; i++) {
+        if (list.visible[i] !== list.visible[i - 1]) entries.push({ time: list.times[i], type: list.visible[i] ? EventType.Show : EventType.Hide, objectId: id, arg: 0 });
+      }
+    }
+    for (const obj of this.spawned) {
+      if (obj.deleteTime >= 0 && obj.deleteTime <= obj.spawnTime) continue; // never alive
+      entries.push({ time: obj.spawnTime, type: EventType.Spawn, objectId: obj.objectId, arg: 0 });
+      if (obj.deleteTime >= 0) entries.push({ time: obj.deleteTime, type: EventType.Despawn, objectId: obj.objectId, arg: 0 });
+    }
+    for (const [id, changes] of this.parentChanges) {
+      for (const change of changes) entries.push({ time: change.time, type: EventType.Reparent, objectId: id, arg: change.parent });
+    }
+
+    // Array.prototype.sort is stable, so events at one time keep the order above.
+    entries.sort((a, b) => a.time - b.time);
+    return {
+      times: Float64Array.from(entries, (e) => e.time),
+      types: Uint8Array.from(entries, (e) => e.type),
+      objectIds: Int32Array.from(entries, (e) => e.objectId),
+      args: Int32Array.from(entries, (e) => e.arg),
+    };
+  }
+}
+
+/** More events than this crossed in one step are cheaper to rebuild than to walk. */
+const MAX_WALKED_EVENTS = 256;
+
+const EventType = {
+  Hide: 0,
+  Show: 1,
+  Spawn: 2,
+  Despawn: 3,
+  Reparent: 4,
+} as const;
+type EventType = (typeof EventType)[keyof typeof EventType];
+
+/** Structure of arrays, sorted by `times`. For Reparent, `args` is the new parent id. */
+interface EventList {
+  times: Float64Array;
+  types: Uint8Array;
+  objectIds: Int32Array;
+  args: Int32Array;
+}
+
+interface ParentChange {
+  time: number;
+  parent: number;
+}
+
+/** Visibility changes of one object: `visible[i]` holds from `times[i]`; before the first time it is `visible[0]`. */
+interface VisibilityList {
+  times: Float64Array;
+  visible: Uint8Array;
 }
 
 interface PooledClone {
@@ -464,23 +603,29 @@ interface LiveClone {
   node: THREE.Object3D;
   templateId: number;
   pooled: PooledClone;
-  actions: THREE.AnimationAction[];
+  drivers: NodeDriver[];
   parts: { id: number; node: THREE.Object3D; parent: THREE.Object3D }[];
 }
 
-/** A curve that never leaves its first value: nothing to animate. */
-function isFlat(track: ReplayTrack): boolean {
-  const { dimension, values, inTangents, outTangents } = track;
-  for (let i = 0; i < values.length; i++) {
-    if (i >= dimension && Math.abs(values[i] - values[i % dimension]) > 1e-6) return false;
-    if (values.length > dimension && (Math.abs(inTangents[i]) > 1e-6 || Math.abs(outTangents[i]) > 1e-6)) return false;
-  }
-  return true;
+function visibleAt(list: VisibilityList, t: number): boolean {
+  const i = upperBound(list.times, t, 0, list.times.length) - 1;
+  return list.visible[Math.max(i, 0)] === 1;
 }
 
-/** Whether a visibility list ever differs from its first entry. */
-function flips(changes: { visible: boolean }[]): boolean {
-  return changes.some((c) => c.visible !== changes[0].visible);
+/** The parent a change list puts an object under at time t, or undefined before its first change. */
+function parentAt(changes: ParentChange[], t: number): number | undefined {
+  let lo = 0;
+  let hi = changes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (changes[mid].time <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 ? changes[lo - 1].parent : undefined;
+}
+
+function isSpawnAlive(obj: ReplayObject, t: number): boolean {
+  return t >= obj.spawnTime && (obj.deleteTime < 0 || t < obj.deleteTime);
 }
 
 function isDescendant(node: THREE.Object3D, ancestor: THREE.Object3D): boolean {

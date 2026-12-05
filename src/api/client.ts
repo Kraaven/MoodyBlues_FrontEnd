@@ -31,6 +31,11 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;
 }
 
+/** Tells the auth layer a request was refused for good. A Web Worker has no auth layer: it reports the 401 and the page calls this. */
+export function notifyUnauthorized(): void {
+  onUnauthorized?.();
+}
+
 async function errorMessage(res: Response): Promise<string> {
   const text = await res.text().catch(() => '');
   if (!text) return res.statusText || `Request failed (${res.status}).`;
@@ -48,7 +53,8 @@ async function errorMessage(res: Response): Promise<string> {
   }
 }
 
-function apiUrl(path: string): string {
+/** The full address of an API path, for what the browser itself fetches (a download link). */
+export function apiUrl(path: string): string {
   return `${API_BASE_URL}${path}`;
 }
 
@@ -118,7 +124,7 @@ export async function apiFetch(path: string, { method = 'GET', body, auth = !isA
   }
 
   if (res.status === 401 && auth) {
-    onUnauthorized?.();
+    notifyUnauthorized();
     throw new ApiError(401, 'Your session expired. Sign in again.');
   }
 

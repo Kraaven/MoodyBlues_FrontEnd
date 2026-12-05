@@ -1,7 +1,23 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { hex, PALETTE, PALETTE_TOKENS } from './palette';
+import { hex, PALETTE } from './palette';
+
+/** Which CSS token each palette entry mirrors. */
+const PALETTE_TOKENS: Record<keyof typeof PALETTE, string> = {
+  ink1: '--color-ink-1',
+  ink2: '--color-ink-2',
+  world0: '--color-world-0',
+  world1: '--color-world-1',
+  world2: '--color-world-2',
+  grid: '--color-world-grid',
+  gridStrong: '--color-world-grid-strong',
+  accent: '--color-accent',
+  fg: '--color-fg',
+  axisX: '--color-axis-x',
+  axisY: '--color-axis-y',
+  axisZ: '--color-axis-z',
+};
 
 // Vitest replaces CSS imports with an empty string, even with ?raw, so the file is read directly.
 const tokens = readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8');

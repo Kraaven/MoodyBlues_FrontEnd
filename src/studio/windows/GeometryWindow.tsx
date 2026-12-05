@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { Box, TriangleAlert } from 'lucide-react';
+import { Box } from 'lucide-react';
 import type { SceneVersion } from '../../api/types';
 import { collectGeometries, inspectScene, triangleCount } from '../../inspector/inspection';
 import { useStage } from '../../stage/store';
@@ -104,18 +104,6 @@ export function GeometryWindow({ version }: { version: SceneVersion | null }) {
         <Row label="Triangles drawn">{stats ? formatCompact(stats.triangles) : '…'}</Row>
         <Row label="Frame time">{stats ? `${stats.avgMs.toFixed(1)} ms` : '…'}</Row>
       </dl>
-      {version && version.skippedMeshCount > 0 && (
-        <div className="mt-6 flex gap-3 rounded-[8px] border border-caution/30 bg-caution/8 p-4">
-          <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0 text-caution" />
-          <div className="text-[13px] leading-5 text-fg-2">
-            <p className="text-fg">{plural(version.skippedMeshCount, 'mesh', 'meshes')} left out of this export.</p>
-            <p className="mt-1">
-              Unity could not read them. Run <span className="text-fg">MoodyBlues &gt; Make Scene Meshes Readable</span> (or turn on Read/Write in their import settings) and export
-              the scene again.
-            </p>
-          </div>
-        </div>
-      )}
       <Rule />
       <SectionTitle>Largest geometries</SectionTitle>
       <ul className="-mx-2 space-y-0.5">

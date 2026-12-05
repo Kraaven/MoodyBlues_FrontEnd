@@ -1,8 +1,15 @@
 import { useMemo } from 'react';
 import { CheckCircle2, TriangleAlert, XCircle } from 'lucide-react';
-import type { SharedSessionDetail } from '../../api/types';
+import type { SessionDetail, SharedSessionDetail } from '../../api/types';
+import { useSetPinned } from '../../api/queries';
+import { errorText } from '../../api/client';
+import { retentionNote } from '../../lib/retention';
+import { Button } from '../../ui/Button';
+import { useToast } from '../../ui/Toast';
 import type { Replay } from '../../viewer/replay/replayFile';
 import { SessionStatusLabel } from '../../ui/Chip';
+import { TagChips } from '../../ui/SessionMeta';
+import { hasMetadata } from '../../lib/sessionMeta';
 import { formatBytes, formatCount, formatDateTime, formatDuration, plural } from '../../lib/format';
 import { Row, Rule, SectionTitle, WindowBody } from './parts';
 
@@ -41,8 +48,10 @@ function healthRows(session: SharedSessionDetail, replay: Replay | null): Health
 }
 
 /** Recording health and the session's facts. Read only, for owners and shared views alike. */
-export function DetailsWindow({ session, replay }: { session: SharedSessionDetail; replay: Replay | null }) {
+export function DetailsWindow({ session, replay }: { session: SharedSessionDetail | SessionDetail; replay: Replay | null }) {
   const rows = useMemo(() => healthRows(session, replay), [session, replay]);
+  // Retention belongs to the owner: a shared view's detail has no `pinned`.
+  const owner = 'pinned' in session ? session : null;
 
   return (
     <WindowBody>
@@ -70,6 +79,22 @@ export function DetailsWindow({ session, replay }: { session: SharedSessionDetai
       <Rule />
       <SectionTitle>Session</SectionTitle>
       <dl>
+        {hasMetadata(session.metadata) && (
+          <>
+            {session.metadata.label && <Row label="Label" title={session.metadata.label}>{session.metadata.label}</Row>}
+            {session.metadata.buildVersion && <Row label="Build">{session.metadata.buildVersion}</Row>}
+            {session.metadata.platform && <Row label="Platform">{session.metadata.platform}</Row>}
+            {session.metadata.unityVersion && <Row label="Unity version">{session.metadata.unityVersion}</Row>}
+            {session.metadata.tags.length > 0 && (
+              <div className="flex items-start justify-between gap-4 py-[7px]">
+                <dt className="shrink-0 text-[14px] text-fg-2">Tags</dt>
+                <dd className="min-w-0">
+                  <TagChips tags={session.metadata.tags} className="justify-end" />
+                </dd>
+              </div>
+            )}
+          </>
+        )}
         <Row label="Recorded">{formatDateTime(session.createdAtUtc)}</Row>
         <Row label="Duration">{formatDuration(session.durationSeconds)}</Row>
         <Row label="Objects">{formatCount(session.objectCount)}</Row>
@@ -79,11 +104,38 @@ export function DetailsWindow({ session, replay }: { session: SharedSessionDetai
         <Row label="Raw log size">{formatBytes(session.rawLogSizeBytes)}</Row>
         <Row label="Connections">{formatCount(session.connectionCount)}</Row>
         <Row label="Rotation widenings">{formatCount(session.rotationWidenings)}</Row>
-        <Row label="Compiler">{session.compilerVersion ? `v${session.compilerVersion}` : '—'}</Row>
       </dl>
+      {owner && <KeepSession session={owner} />}
       <p className="mt-3 break-all font-mono text-[11px] text-fg-3" title="Scene version hash">
         {session.sceneHash}
       </p>
     </WindowBody>
+  );
+}
+
+/** Keep this session past the retention period, or let it age out. */
+function KeepSession({ session }: { session: SessionDetail }) {
+  const setPinned = useSetPinned();
+  const notify = useToast();
+  const note = retentionNote(session);
+  const toggle = () =>
+    setPinned.mutate(
+      { sessionId: session.id, pinned: !session.pinned },
+      {
+        onSuccess: (pin) => notify(pin.pinned ? 'This recording is kept.' : 'This recording follows the retention period again.'),
+        onError: (err) => notify(errorText(err), 'error'),
+      },
+    );
+  return (
+    <>
+      <Rule />
+      <SectionTitle>Retention</SectionTitle>
+      <div className="flex items-center justify-between gap-3">
+        <p className={note?.kind === 'deletes' && note.soon ? 'text-[14px] text-caution' : 'text-[14px] text-fg-2'}>{note?.text ?? 'Not scheduled for deletion'}</p>
+        <Button variant="secondary" size="sm" loading={setPinned.isPending} onClick={toggle}>
+          {session.pinned ? 'Stop keeping' : 'Keep'}
+        </Button>
+      </div>
+    </>
   );
 }

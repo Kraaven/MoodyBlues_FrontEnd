@@ -37,7 +37,7 @@ interface RailEntry {
   title: string;
 }
 
-export interface RailRow {
+interface RailRow {
   id: string;
   icon: LucideIcon;
   title: string;

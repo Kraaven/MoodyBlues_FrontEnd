@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
+import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useToast } from '../ui/Toast';
@@ -9,7 +9,11 @@ import { CameraRig } from './CameraRig';
 import { DemoScene } from './DemoScene';
 import { LookRig } from './LookRig';
 import { SceneContent } from './SceneContent';
-import { STUDIO_EXPOSURE } from '../viewer/core/look';
+import { STUDIO_EXPOSURE, TIERS } from '../viewer/core/look';
+import { persistProfile, useQuality } from './quality';
+import { QualityGovernor } from './qualityGovernor';
+import { shadowsOn } from './lookState';
+import { useStudio } from '../studio/studioStore';
 import { DEFAULT_CAMERA, useStage } from './store';
 import { reducedMotion, webglSupported } from './support';
 
@@ -18,9 +22,8 @@ const StudioContent = lazy(() => import('../studio/StudioContent'));
 // Debug toggles load only while the studio's Debug window is open.
 const DebugEffects = lazy(() => import('../debug/DebugEffects'));
 
-/** Pixel ratio ceiling. Past 1.5 the sharpness is hard to see and the fill cost is not. */
-const DPR_MAX = 1.5;
-const DPR_MIN = 1;
+/** A session shorter than this many measured frames says nothing about the device and saves nothing on leaving. */
+const MIN_FRAMES_TO_SAVE = 150;
 /**
  * Shadow maps are drawn when something asked (`needsUpdate`), not every frame; the replay, the light
  * fitting and the display settings ask. PCFShadowMap is the soft one now (PCFSoftShadowMap is deprecated).
@@ -115,39 +118,55 @@ function StageControls() {
 }
 
 /**
- * Steps the pixel ratio down from DPR_MAX towards DPR_MIN while the frame rate stays low, and back up
- * when it recovers. The canvas draws on demand, so frames are measured only while something is
- * moving; the monitor is started afresh after every pause so a gap between two frames is never
- * read as a slow frame.
+ * Measures frame times and lets the governor (qualityGovernor.ts) act on them: a sustained miss of the
+ * frame budget gives up the pixel ratio, then shadows, then the outline, at once; what was learnt is
+ * saved for the next visit (a tier the canvas could not change mid-session, or a step up after ten
+ * minutes of headroom). The canvas draws on demand, so frames are measured only while something is
+ * moving; the governor treats a pause between two frames as a pause, never as a slow frame. A tier
+ * forced by the address or the Quality setting is still protected by the pixel-ratio and shadow steps
+ * but is not saved: the device did not choose it.
  */
-function AdaptiveQuality({ onDpr }: { onDpr: (dpr: number) => void }) {
+function QualityMonitor() {
   const invalidate = useThree((s) => s.invalidate);
   const dpr = useThree((s) => s.viewport.dpr);
-  const [epoch, setEpoch] = useState(0);
-  const factor = useRef(1);
-  const last = useRef(performance.now());
+  const tier = useQuality((s) => s.tier);
+  const profile = useQuality((s) => s.profile);
+  const learn = useQuality((s) => s.source === 'profile' || s.source === 'guess');
+  const governor = useMemo(() => new QualityGovernor(tier, profile, Date.now()), [tier, profile]);
 
   // A new pixel ratio clears the canvas; draw it again.
   useEffect(() => {
     invalidate();
   }, [dpr, invalidate]);
 
-  useFrame(() => {
-    const now = performance.now();
-    if (now - last.current > 250) setEpoch((n) => n + 1);
-    last.current = now;
+  useFrame((_, delta) => {
+    const event = governor.push(delta * 1000, performance.now(), () => shadowsOn(useStudio.getState().settings.shadows));
+    if (!event) return;
+    if (event.kind === 'down') {
+      useQuality.getState().setRuntime(event.runtime);
+      invalidate();
+    }
+    if (learn) persistProfile(governor.profile(Date.now()));
   });
 
-  return (
-    <PerformanceMonitor
-      key={epoch}
-      factor={factor.current}
-      onChange={({ factor: next }) => {
-        factor.current = next;
-        onDpr(Math.round((DPR_MIN + (DPR_MAX - DPR_MIN) * next) * 4) / 4);
-      }}
-    />
-  );
+  // Leaving the page is when most sessions end; keep what they measured.
+  useEffect(() => {
+    if (!learn) return;
+    const save = () => {
+      if (governor.measured >= MIN_FRAMES_TO_SAVE) persistProfile(governor.profile(Date.now()));
+    };
+    const onVisibility = () => {
+      if (document.hidden) save();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', save);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [governor, learn]);
+
+  return null;
 }
 
 function Content() {
@@ -182,6 +201,9 @@ function Wake({ active }: { active: boolean }) {
  * one, so a still scene costs nothing. Whatever animates keeps asking until it settles. Anything that
  * changes the picture outside React props must call `invalidate`.
  *
+ * How much it draws and how sharply is the quality tier's (stage/quality.ts): the tier is chosen
+ * before the canvas is created, since antialiasing cannot change afterwards.
+ *
  * Without WebGL, or while the context is lost, a plain gradient takes its place and the rest of the
  * app carries on. The canvas is created the first time a view wants to draw, so a page that never
  * shows 3D spends no GPU work at all.
@@ -195,7 +217,10 @@ export default function StageHost() {
   const notify = useToast();
   const supported = useRef(webglSupported());
   const [started, setStarted] = useState(false);
-  const [dpr, setDpr] = useState(DPR_MAX);
+  const tier = useQuality((s) => s.tier);
+  const ceiling = useQuality((s) => s.runtime.dpr);
+  // Antialiasing is chosen here, once: the quality setting can change it for the next visit but not for this canvas.
+  const antialias = useRef(TIERS[useQuality.getState().canvasTier].antialias);
 
   useEffect(() => {
     if (active) setStarted(true);
@@ -216,10 +241,10 @@ export default function StageHost() {
         >
           <Canvas
             frameloop={active ? 'demand' : 'never'}
-            dpr={[1, dpr]}
+            dpr={[TIERS[tier].dprMin, ceiling]}
             shadows={SHADOWS}
             camera={{ position: DEFAULT_CAMERA.position, fov: DEFAULT_CAMERA.fov, near: 0.1, far: 2000 }}
-            gl={{ antialias: true, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false }}
+            gl={{ antialias: antialias.current, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false }}
             onCreated={({ gl, invalidate }) => {
               // Khronos PBR Neutral keeps base colours; LookRig sets the mapper and exposure for the look in force.
               gl.toneMapping = THREE.NeutralToneMapping;
@@ -237,7 +262,7 @@ export default function StageHost() {
             }}
           >
             <Wake active={active} />
-            <AdaptiveQuality onDpr={setDpr} />
+            <QualityMonitor />
             <LookRig />
             <CameraRig />
             <StageControls />

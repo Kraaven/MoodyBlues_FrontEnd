@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const downloadResource = vi.hoisted(() => vi.fn());
-vi.mock('../api/queries', () => ({ downloadResource }));
+vi.mock('../api/download', () => ({ downloadResource }));
 vi.mock('./sceneCache', () => ({ isCacheableSceneUrl: () => false, sceneCache: { get: async () => null, put: async () => true } }));
 
 import { fetchSceneBytes } from './sceneFetch';

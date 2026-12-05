@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { NodeLightmap } from './sceneExtension';
 
 /** [sx, sy, ox, oy]: `lightmapUV = uv1 * (sx, sy) + (ox, oy)`, in glTF UV space. */
-export type ScaleOffset = readonly [number, number, number, number];
+type ScaleOffset = readonly [number, number, number, number];
 
 /** A UV pair moved into its lightmap's atlas rectangle. */
 export function transformUv(u: number, v: number, so: ScaleOffset): [number, number] {

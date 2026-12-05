@@ -104,7 +104,7 @@ export function WelcomeCard({ shared, startTime, ready, replayLoaded, starting, 
   return (
     <D.Root open onOpenChange={(open) => !open && press()}>
       <D.Portal>
-        <D.Overlay className="fixed inset-0 z-[60] animate-fade bg-[#0d0d0c]/40 backdrop-blur-[2px]" />
+        <D.Overlay className="fixed inset-0 z-[60] animate-fade bg-[#0d0d0c]/60" />
         <D.Content
           onOpenAutoFocus={(e) => {
             e.preventDefault();

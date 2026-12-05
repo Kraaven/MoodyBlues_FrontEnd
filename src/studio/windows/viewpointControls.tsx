@@ -2,7 +2,9 @@ import { useMemo, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { Grid3x3, Lightbulb, Lock, Navigation, ScanEye, SunMedium, Video } from 'lucide-react';
 import { useStage } from '../../stage/store';
-import { LOOKS, type Look } from '../../viewer/core/look';
+import { LOOKS, TIERS, type Look } from '../../viewer/core/look';
+import type { QualityPreference } from '../../stage/deviceProfile';
+import { useQuality } from '../../stage/quality';
 import { Tooltip } from '../../ui/Tooltip';
 import { cn } from '../../ui/cn';
 import { ReplayPlayer } from '../../viewer/replay/ReplayPlayer';
@@ -178,6 +180,51 @@ export function LookPicker({ roomy = false }: { roomy?: boolean }) {
         </div>
       </div>
       {look === 'game' && !hasGame && <p className="px-1 text-[12px] leading-4 text-fg-3">This export has no game lighting, so it is drawn in the studio look. Re-export from Unity.</p>}
+    </div>
+  );
+}
+
+const QUALITY_CHOICES: { value: QualityPreference; label: string; hint: string }[] = [
+  { value: 'auto', label: 'Auto', hint: "Picked for this device, and adjusted while you watch if playback can't keep up." },
+  { value: 'high', label: 'High', hint: 'Antialiasing, sharp outline, large shadow map.' },
+  { value: 'balanced', label: 'Balanced', hint: 'Antialiasing, lighter outline and shadows, at most 60 frames a second.' },
+  { value: 'low', label: 'Low', hint: 'No antialiasing, a tint for the selection, lighter shadows. For slow graphics.' },
+];
+
+/**
+ * How much the view costs: Auto, or a fixed tier. It is the device's own setting (remembered here, not part of a shared
+ * link). Everything changes at once except antialiasing, which the canvas fixes when it is created.
+ */
+export function QualityPicker({ roomy = false }: { roomy?: boolean }) {
+  const preference = useQuality((s) => s.preference);
+  const tier = useQuality((s) => s.tier);
+  const canvasTier = useQuality((s) => s.canvasTier);
+  const forced = useQuality((s) => s.source === 'address');
+  const setPreference = useQuality((s) => s.setPreference);
+  return (
+    <div className="mb-1.5">
+      <div className={cn('flex items-center justify-between gap-3 px-1', roomy ? 'h-11' : 'h-9')}>
+        <span className="text-[13px] text-fg-2">Quality</span>
+        <div role="radiogroup" aria-label="Quality" className="flex w-56 gap-0.5 rounded-[8px] bg-ink-1/70 p-0.5">
+          {QUALITY_CHOICES.map((c) => (
+            <Tooltip key={c.value} content={c.hint}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={preference === c.value}
+                disabled={forced}
+                onClick={() => setPreference(c.value)}
+                className={cn('flex-1 rounded-[6px] text-[13px] transition-colors disabled:cursor-default', roomy ? 'h-9' : 'h-7', preference === c.value ? 'bg-accent/18 text-accent' : 'text-fg-2 hover:bg-ink-4 hover:text-fg')}
+              >
+                {c.label}
+              </button>
+            </Tooltip>
+          ))}
+        </div>
+      </div>
+      {preference === 'auto' && <p className="px-1 text-[12px] leading-4 text-fg-3">Using {tier} for this device.</p>}
+      {forced && <p className="px-1 text-[12px] leading-4 text-fg-3">The address sets the quality to {tier}.</p>}
+      {TIERS[tier].antialias !== TIERS[canvasTier].antialias && <p className="px-1 text-[12px] leading-4 text-fg-3">Antialiasing changes the next time the page opens.</p>}
     </div>
   );
 }

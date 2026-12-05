@@ -1,21 +1,16 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { disposeBoundsTree } from './bvh';
 import { MoodyBluesScenePlugin } from './sceneExtensionPlugin';
 
-const DRACO_DECODER_PATH = '/decoders/draco/';
-const BASIS_TRANSCODER_PATH = '/decoders/basis/';
-
 export type Progress = (received: number, total: number | null) => void;
 
 /**
  * One loader per renderer, kept for the life of the app: the decoder workers and the transcoder
  * start once and are reused by every scene, instead of being built and torn down per parse.
- * Draco stays for scenes stored before the backend moved to meshopt; it goes when they are re-processed.
  */
 const loaders = new WeakMap<THREE.WebGLRenderer, GLTFLoader>();
 
@@ -23,8 +18,7 @@ function loaderFor(renderer: THREE.WebGLRenderer): GLTFLoader {
   let loader = loaders.get(renderer);
   if (!loader) {
     loader = new GLTFLoader();
-    loader.setDRACOLoader(new DRACOLoader().setDecoderPath(DRACO_DECODER_PATH));
-    loader.setKTX2Loader(new KTX2Loader().setTranscoderPath(BASIS_TRANSCODER_PATH).detectSupport(renderer));
+    loader.setKTX2Loader(new KTX2Loader().detectSupport(renderer));
     loader.setMeshoptDecoder(MeshoptDecoder);
     // Reads the root MOODYBLUES_scene extension (the game's lighting) and its lightmap textures; absent in other files.
     loader.register((parser) => new MoodyBluesScenePlugin(parser));

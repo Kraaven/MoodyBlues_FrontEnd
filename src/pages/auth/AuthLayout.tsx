@@ -7,6 +7,7 @@ import { StageWindow } from '../../stage/StageWindow';
 import { idleView, type StageView } from '../../stage/store';
 import { useStageView } from '../../stage/useStageView';
 import { Brand } from '../../ui/Logo';
+import { LegalLinks } from '../legal/TermsAgreement';
 
 const DEMO: StageView = { id: 'auth', content: 'demo', pose: DEMO_POSE, drift: true, dim: 1, durationMs: 0 };
 
@@ -29,6 +30,7 @@ export function AuthLayout({ title, children }: { title: string; children: React
         <div className="flex flex-1 items-center py-12">
           <div className="w-full max-w-[400px] animate-rise lg:ml-10">{children}</div>
         </div>
+        <LegalLinks className="text-[13px] lg:ml-10" />
       </main>
 
       {wide && (

@@ -1,5 +1,5 @@
 /** One way of moving around the view: the input, and what it does. */
-export interface NavigationHint {
+interface NavigationHint {
   /** Shown as key chips, side by side. */
   keys: string[];
   /** The chips are alternatives ("Right-drag or Shift+drag"), not a combination. */

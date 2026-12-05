@@ -1,7 +1,7 @@
 /**
  * The two knobs that decide how a scene is drawn: the LOOK (what it is lit and shaded like) and the
  * quality TIER (how much it costs). Both are plain values with pure helpers, so the rules can be
- * tested without a renderer.
+ * tested without a renderer. Which tier a device gets is decided in stage/quality.ts.
  *
  * Looks
  * - `game`: the scene as its Unity game drew it: the game's own sky, ambient light, fog, lights,
@@ -12,13 +12,13 @@
  * The type is open for a later `analysis` look (heat maps, debug views).
  *
  * Tiers
- * - `full`: the desktop set. 2048 px shadow map, the selection outline through post-processing.
- * - `simple`: for phones. 1024 px shadow map, no post-processing composer at all (the selection is
- *   an emissive tint), and no realtime shadows in a lightmapped game scene (the lightmaps already
- *   hold them).
+ * - `high`: MSAA, pixel ratio 1 to 1.5, 2048 px shadow map, the selection outline through post-processing.
+ * - `balanced`: MSAA, pixel ratio 0.85 to 1, 1024 px shadow map, the outline at half resolution, at most 60 frames a second.
+ * - `low`: no antialiasing, pixel ratio 0.75 to 1, 1024 px shadow map (and none in a lightmapped game look, whose lightmaps
+ *   already hold them), the selection as an emissive tint, shadows redrawn at most 30 times a second, at most 60 frames a second.
  */
 export type Look = 'game' | 'studio';
-export type QualityTier = 'simple' | 'full';
+export type QualityTier = 'low' | 'balanced' | 'high';
 
 export const LOOKS: readonly Look[] = ['game', 'studio'];
 export const DEFAULT_LOOK: Look = 'game';
@@ -28,25 +28,53 @@ export function readLook(raw: unknown, fallback: Look = DEFAULT_LOOK): Look {
   return raw === 'game' || raw === 'studio' ? raw : fallback;
 }
 
-/**
- * The tier: `?quality=full` or `?quality=simple` in the address wins, otherwise a phone gets
- * `simple` and everything else `full`. `search` is `location.search`.
- */
-export function resolveQualityTier(search: string, phone: boolean): QualityTier {
-  const asked = new URLSearchParams(search).get('quality');
-  if (asked === 'simple' || asked === 'full') return asked;
-  return phone ? 'simple' : 'full';
+/** What a tier costs and what it draws; the one table every part of the Stage reads. */
+export interface TierSpec {
+  /** Multisampling on the canvas. Only choosable when the canvas is created. */
+  antialias: boolean;
+  /** The pixel-ratio range; the adaptive step moves inside it. */
+  dprMin: number;
+  dprMax: number;
+  /** Shadow map edge in texels. */
+  shadowMap: number;
+  /** How the selected object is marked: an outline pass, or a tint (no composer at all). */
+  selection: 'outline' | 'tint';
+  /** The outline's buffer size relative to the canvas. */
+  outlineScale: number;
+  /** The most often the shadow map is redrawn while things move, per second; null for every frame. */
+  shadowHz: number | null;
+  /** The most frames drawn per second while playing; null for the display's own rate. */
+  frameCap: number | null;
+}
+
+export const TIERS: Record<QualityTier, TierSpec> = {
+  high: { antialias: true, dprMin: 1, dprMax: 1.5, shadowMap: 2048, selection: 'outline', outlineScale: 0.5, shadowHz: null, frameCap: null },
+  balanced: { antialias: true, dprMin: 0.85, dprMax: 1, shadowMap: 1024, selection: 'outline', outlineScale: 0.5, shadowHz: null, frameCap: 60 },
+  low: { antialias: false, dprMin: 0.75, dprMax: 1, shadowMap: 1024, selection: 'tint', outlineScale: 0.5, shadowHz: 30, frameCap: 60 },
+};
+
+/** Best first; stepping a tier down or up moves along this list. */
+export const TIER_ORDER: readonly QualityTier[] = ['high', 'balanced', 'low'];
+
+/** A tier named in the address or in storage; anything else is null. */
+export function readTier(raw: unknown): QualityTier | null {
+  return raw === 'low' || raw === 'balanced' || raw === 'high' ? raw : null;
+}
+
+/** The tier `?quality=` asks for, or null. `search` is `location.search`. */
+export function qualityFromAddress(search: string): QualityTier | null {
+  return readTier(new URLSearchParams(search).get('quality'));
 }
 
 /** Shadow map edge in texels. */
 export function shadowMapSize(tier: QualityTier): number {
-  return tier === 'simple' ? 1024 : 2048;
+  return TIERS[tier].shadowMap;
 }
 
-/** Whether realtime shadows are drawn: the user's setting, except a simple-tier game scene that has lightmaps. */
+/** Whether realtime shadows are drawn: the user's setting, except a low-tier game scene that has lightmaps. */
 export function realtimeShadows(setting: boolean, tier: QualityTier, look: Look, lightmapped: boolean): boolean {
   if (!setting) return false;
-  return !(tier === 'simple' && look === 'game' && lightmapped);
+  return !(tier === 'low' && look === 'game' && lightmapped);
 }
 
 /** Exposure of the Studio look under Khronos PBR Neutral; about as bright as the ACES setting it replaced (1.05, and ACES at 0.77 equals Neutral at 1). */

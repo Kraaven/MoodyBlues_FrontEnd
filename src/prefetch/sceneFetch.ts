@@ -1,4 +1,4 @@
-import { downloadResource } from '../api/queries';
+import { downloadResource } from '../api/download';
 import { isCacheableSceneUrl, sceneCache } from './sceneCache';
 
 type Progress = (received: number, total: number | null) => void;

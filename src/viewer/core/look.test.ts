@@ -1,31 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { readLook, realtimeShadows, resolveQualityTier, shadowMapSize, STUDIO_EXPOSURE, toneMappingFor } from './look';
+import { qualityFromAddress, readLook, realtimeShadows, shadowMapSize, STUDIO_EXPOSURE, TIERS, toneMappingFor } from './look';
 
-describe('resolveQualityTier', () => {
-  it('is simple on a phone and full elsewhere', () => {
-    expect(resolveQualityTier('', true)).toBe('simple');
-    expect(resolveQualityTier('', false)).toBe('full');
+describe('qualityFromAddress', () => {
+  it('reads the tier the address asks for', () => {
+    expect(qualityFromAddress('?quality=low')).toBe('low');
+    expect(qualityFromAddress('?stage=on&quality=high')).toBe('high');
+    expect(qualityFromAddress('?quality=balanced')).toBe('balanced');
   });
-  it('lets the address force either tier', () => {
-    expect(resolveQualityTier('?quality=simple', false)).toBe('simple');
-    expect(resolveQualityTier('?stage=on&quality=full', true)).toBe('full');
+  it('ignores an unknown value or none', () => {
+    expect(qualityFromAddress('?quality=ultra')).toBeNull();
+    expect(qualityFromAddress('')).toBeNull();
   });
-  it('ignores an unknown value', () => {
-    expect(resolveQualityTier('?quality=ultra', true)).toBe('simple');
+});
+
+describe('tiers', () => {
+  it('only the low tier turns antialiasing off and tints the selection', () => {
+    expect(TIERS.low.antialias).toBe(false);
+    expect(TIERS.low.selection).toBe('tint');
+    expect(TIERS.balanced.antialias && TIERS.high.antialias).toBe(true);
+    expect(TIERS.balanced.outlineScale).toBe(0.5);
+    expect(TIERS.high.outlineScale).toBe(0.5);
+  });
+  it('the cheaper the tier, the lower the pixel ratio and the frame cap', () => {
+    expect(TIERS.high.dprMax).toBeGreaterThan(TIERS.balanced.dprMax);
+    expect(TIERS.balanced.dprMin).toBeGreaterThan(TIERS.low.dprMin);
+    expect(TIERS.high.frameCap).toBeNull();
+    expect(TIERS.balanced.frameCap).toBe(60);
+    expect(TIERS.low.shadowHz).toBe(30);
   });
 });
 
 describe('shadows', () => {
   it('sizes the map by tier', () => {
-    expect(shadowMapSize('simple')).toBe(1024);
-    expect(shadowMapSize('full')).toBe(2048);
+    expect(shadowMapSize('low')).toBe(1024);
+    expect(shadowMapSize('balanced')).toBe(1024);
+    expect(shadowMapSize('high')).toBe(2048);
   });
-  it('turns realtime shadows off for a lightmapped game scene on simple', () => {
-    expect(realtimeShadows(true, 'simple', 'game', true)).toBe(false);
-    expect(realtimeShadows(true, 'simple', 'game', false)).toBe(true);
-    expect(realtimeShadows(true, 'simple', 'studio', true)).toBe(true);
-    expect(realtimeShadows(true, 'full', 'game', true)).toBe(true);
-    expect(realtimeShadows(false, 'full', 'game', false)).toBe(false);
+  it('turns realtime shadows off for a lightmapped game scene on low', () => {
+    expect(realtimeShadows(true, 'low', 'game', true)).toBe(false);
+    expect(realtimeShadows(true, 'low', 'game', false)).toBe(true);
+    expect(realtimeShadows(true, 'low', 'studio', true)).toBe(true);
+    expect(realtimeShadows(true, 'balanced', 'game', true)).toBe(true);
+    expect(realtimeShadows(false, 'high', 'game', false)).toBe(false);
   });
 });
 

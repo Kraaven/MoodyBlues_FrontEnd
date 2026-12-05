@@ -1,11 +1,23 @@
-import { QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, apiJson, ApiError } from './client';
+import { deleteProject, renameProject } from './projectActions';
+import { sharingBody, type ShareExpiryDays, type ShareFlags } from '../share/shareExpiry';
+import { onboardingRefetchInterval } from '../shell/onboarding';
+import { toApiQuery, type RecordingsFilter } from '../pages/recordings/recordingsFilter';
 import {
   CHANGING_STATUSES,
+  type BulkDeleteResponse,
   type DeleteResponse,
-  type IngestKeyResponse,
+  type Note,
+  type NotificationSettings,
+  type NotifyOnReplay,
+  type OnboardingResponse,
+  type ProjectSessionsPage,
   type ProjectDetail,
   type ProjectSummary,
+  type PinResponse,
+  type RecordingStateResponse,
+  type RotatedKeyResponse,
   type SceneDetail,
   type SessionDetail,
   type SessionSummary,
@@ -41,6 +53,10 @@ export const keys = {
   sceneSessions: (projectId: string, sceneId: string) => ['sessions', projectId, sceneId] as const,
   session: (sessionId: string) => ['session', sessionId] as const,
   shared: (token: string) => ['share', token] as const,
+  onboarding: (projectId: string) => ['onboarding', projectId] as const,
+  notifications: (projectId: string) => ['notifications', projectId] as const,
+  projectSessions: (projectId: string, query: string) => ['sessions', 'project', projectId, query] as const,
+  notes: (sessionId: string) => ['notes', sessionId] as const,
 };
 
 type SessionFilter = { version: number } | { awaitingScene: true };
@@ -80,11 +96,50 @@ export function useCreateProject() {
   });
 }
 
-export function useRotateIngestKey(projectId: string) {
+export function useRenameProject(projectId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => apiJson<IngestKeyResponse>(`/api/projects/${enc(projectId)}/ingest-key`, { method: 'POST' }),
+    mutationFn: (name: string) => renameProject(projectId, name),
     onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.project(projectId) });
+      void client.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+/** Deletes the project with everything in it. The typed name is checked again by the server; a 409 means a session is still recording or compiling. */
+export function useDeleteProject(projectId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (confirmName: string) => deleteProject(projectId, confirmName),
+    onSuccess: () => {
+      client.removeQueries({ queryKey: keys.project(projectId) });
+      void client.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+/** The two project keys. Rotating one replaces it at once; the old key is refused from then on. */
+export type ProjectKeyKind = 'record' | 'upload';
+
+export function useRotateKey(projectId: string, kind: ProjectKeyKind) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiJson<RotatedKeyResponse>(`/api/projects/${enc(projectId)}/${kind}-key`, { method: 'POST' }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: keys.project(projectId) });
+      void client.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
+/** Pauses or resumes recording: while paused, new sessions are refused at the handshake. */
+export function useSetRecordingPaused(projectId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (paused: boolean) => apiJson<RecordingStateResponse>(`/api/projects/${enc(projectId)}/recording`, { method: 'PUT', body: { paused } }),
+    onSuccess: ({ recordingPaused }) => {
+      client.setQueryData<ProjectDetail>(keys.project(projectId), (old) => (old ? { ...old, recordingPaused } : old));
       void client.invalidateQueries({ queryKey: keys.project(projectId) });
       void client.invalidateQueries({ queryKey: keys.projects });
     },
@@ -101,6 +156,35 @@ export function useSetShareDefaults(projectId: string) {
       client.setQueryData<ProjectDetail>(keys.project(projectId), (old) => (old ? { ...old, shareDefaults: settings } : old));
       void client.invalidateQueries({ queryKey: keys.project(projectId) });
     },
+  });
+}
+
+/** The getting-started checklist. It asks again every few seconds until every step is done, and not at all in a hidden tab. */
+export function useOnboarding(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.onboarding(projectId ?? ''),
+    queryFn: () => apiJson<OnboardingResponse>(`/api/projects/${enc(projectId!)}/onboarding`),
+    enabled: Boolean(projectId),
+    staleTime: 0,
+    refetchInterval: (query) => onboardingRefetchInterval(query.state.data),
+  });
+}
+
+/** When this project emails its owner about replays. */
+export function useNotificationSettings(projectId: string | undefined) {
+  return useQuery({
+    queryKey: keys.notifications(projectId ?? ''),
+    queryFn: () => apiJson<NotificationSettings>(`/api/projects/${enc(projectId!)}/notifications`),
+    enabled: Boolean(projectId),
+  });
+}
+
+export function useSetNotificationSettings(projectId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (notifyOnReplay: NotifyOnReplay) =>
+      apiJson<NotificationSettings>(`/api/projects/${enc(projectId)}/notifications`, { method: 'PUT', body: { notifyOnReplay } }),
+    onSuccess: (saved) => client.setQueryData(keys.notifications(projectId), saved),
   });
 }
 
@@ -196,6 +280,39 @@ export function useSessions(projectId: string | undefined, sceneId: string | und
   });
 }
 
+/** True while a row can still change by itself (a session being recorded or its replay built), so the list should keep refreshing. */
+export function hasLiveSessions(items: readonly { status: string }[] | undefined): boolean {
+  return Boolean(items?.some((s) => s.status === 'Recording' || s.status === 'Queued' || s.status === 'Compiling'));
+}
+
+/** One page of a project's recordings across all its scenes. Refreshes every few seconds while any row is live (never in a hidden tab). */
+export function useProjectSessions(projectId: string | undefined, filter: RecordingsFilter) {
+  const query = toApiQuery(filter);
+  return useQuery({
+    queryKey: keys.projectSessions(projectId ?? '', query),
+    queryFn: () => apiJson<ProjectSessionsPage>(`/api/projects/${enc(projectId!)}/sessions${query}`),
+    enabled: Boolean(projectId),
+    placeholderData: keepPreviousData,
+    refetchInterval: (q) => (hasLiveSessions(q.state.data?.items) ? FAST_POLL_MS : false),
+  });
+}
+
+/** Deletes several sessions at once. The server skips (and says why) those it cannot delete yet. */
+export function useBulkDeleteSessions(projectId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionIds: string[]) =>
+      apiJson<BulkDeleteResponse>(`/api/projects/${enc(projectId)}/sessions/delete`, { method: 'POST', body: { sessionIds } }),
+    onSuccess: (result) => {
+      for (const id of result.deleted) client.removeQueries({ queryKey: keys.session(id) });
+      void client.invalidateQueries({ queryKey: ['sessions'] });
+      void client.invalidateQueries({ queryKey: ['scene'] });
+      void client.invalidateQueries({ queryKey: ['project'] });
+      void client.invalidateQueries({ queryKey: keys.projects });
+    },
+  });
+}
+
 export function useSession(sessionId: string | undefined) {
   return useQuery({
     queryKey: keys.session(sessionId ?? ''),
@@ -231,8 +348,26 @@ function applySharing(client: QueryClient, sessionId: string, sharing: SharingRe
 export function useSetSharing(sessionId: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (isPublic: boolean) => apiJson<SharingResponse>(`/api/sessions/${enc(sessionId)}/sharing`, { method: 'PUT', body: { isPublic } }),
+    mutationFn: (change: { isPublic: boolean; expiresInDays?: ShareExpiryDays } & ShareFlags) =>
+      apiJson<SharingResponse>(`/api/sessions/${enc(sessionId)}/sharing`, {
+        method: 'PUT',
+        body: sharingBody(change.isPublic, change.expiresInDays, { includeNotes: change.includeNotes, allowEmbed: change.allowEmbed }),
+      }),
     onSuccess: (sharing) => applySharing(client, sessionId, sharing),
+  });
+}
+
+/** Keeps or un-keeps a session: a kept one is exempt from the retention job. */
+export function useSetPinned() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { sessionId: string; pinned: boolean }) =>
+      apiJson<PinResponse>(`/api/sessions/${enc(v.sessionId)}/pin`, { method: 'PUT', body: { pinned: v.pinned } }),
+    onSuccess: (pin, v) => {
+      client.setQueryData<SessionDetail>(keys.session(v.sessionId), (old) => (old ? { ...old, ...pin } : old));
+      void client.invalidateQueries({ queryKey: ['sessions'] });
+      void client.invalidateQueries({ queryKey: keys.session(v.sessionId) });
+    },
   });
 }
 
@@ -283,58 +418,46 @@ export function useDeleteSession() {
   });
 }
 
-/** A finished download and the response headers that decide whether it may be cached. */
-export interface Download {
-  buffer: ArrayBuffer;
-  /** True when the server marked this exact response as never changing (a final scene revision). */
-  immutable: boolean;
+// ---- Notes -------------------------------------------------------------------------------------
+
+const notesPath = (sessionId: string) => `/api/sessions/${enc(sessionId)}/notes`;
+
+/** The owner's notes on a session, by time. */
+export function useNotes(sessionId: string | undefined) {
+  return useQuery({
+    queryKey: keys.notes(sessionId ?? ''),
+    queryFn: () => apiJson<Note[]>(notesPath(sessionId!)),
+    enabled: Boolean(sessionId),
+  });
 }
 
-/**
- * Downloads a binary resource with progress (bytes received, total if the server sent it).
- * `priority: 'low'` is for background fetches.
- */
-export async function downloadResource(
-  path: string,
-  onProgress?: (received: number, total: number | null) => void,
-  signal?: AbortSignal,
-  priority?: 'low' | 'high' | 'auto',
-): Promise<Download> {
-  const res = await apiFetch(path, { signal, priority });
-  const immutable = (res.headers.get('Cache-Control') ?? '').includes('immutable');
-  // The scene and the replay are served compressed: Content-Length is then the wire size, while the stream we read
-  // is already decoded, so the backend states the decoded size separately.
-  const decoded = res.headers.get('X-MoodyBlues-Decoded-Length');
-  const lengthHeader = res.headers.get('Content-Length');
-  const total = decoded ? Number(decoded) : lengthHeader && !res.headers.get('Content-Encoding') ? Number(lengthHeader) : null;
-  if (!res.body || !onProgress) return { buffer: await res.arrayBuffer(), immutable };
-
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    received += value.byteLength;
-    onProgress(received, total);
-  }
-
-  const out = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return { buffer: out.buffer, immutable };
+function sortNotes(notes: Note[]): Note[] {
+  return [...notes].sort((a, b) => a.timeSec - b.timeSec || a.createdAtUtc.localeCompare(b.createdAtUtc));
 }
 
-export async function downloadWithProgress(
-  path: string,
-  onProgress?: (received: number, total: number | null) => void,
-  signal?: AbortSignal,
-): Promise<ArrayBuffer> {
-  return (await downloadResource(path, onProgress, signal)).buffer;
+export function useAddNote(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (note: { timeSec: number; text: string }) => apiJson<Note>(notesPath(sessionId), { method: 'POST', body: note }),
+    onSuccess: (added) => client.setQueryData<Note[]>(keys.notes(sessionId), (old) => sortNotes([...(old ?? []), added])),
+  });
+}
+
+export function useEditNote(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (note: { id: string; timeSec: number; text: string }) =>
+      apiJson<Note>(`${notesPath(sessionId)}/${enc(note.id)}`, { method: 'PUT', body: { timeSec: note.timeSec, text: note.text } }),
+    onSuccess: (saved) => client.setQueryData<Note[]>(keys.notes(sessionId), (old) => sortNotes((old ?? []).map((n) => (n.id === saved.id ? saved : n)))),
+  });
+}
+
+export function useDeleteNote(sessionId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (noteId: string) => apiJson<void>(`${notesPath(sessionId)}/${enc(noteId)}`, { method: 'DELETE' }),
+    onSuccess: (_data, noteId) => client.setQueryData<Note[]>(keys.notes(sessionId), (old) => (old ?? []).filter((n) => n.id !== noteId)),
+  });
 }
 
 /** Saves an authenticated download to disk (through fetch, so a refresh can happen first if needed). */

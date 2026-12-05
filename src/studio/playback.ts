@@ -35,19 +35,20 @@ export class Playback {
     this.emitState();
   }
 
-  /** Called by the viewport once per rendered frame. */
-  advance(deltaSeconds: number): void {
+  /** Called by the viewport once per rendered frame. Returns whether anything visible moved, appeared or disappeared (see `ReplayPlayer.update`). */
+  advance(deltaSeconds: number): boolean {
     const player = this.player;
-    if (!player) return;
+    if (!player) return false;
     player.playing = this.playing;
     player.speed = this.speed;
-    player.update(deltaSeconds);
+    const moved = player.update(deltaSeconds);
     this.time = player.currentTime;
     if (this.playing && !player.playing) {
       this.playing = false;
       this.emitState();
     }
     for (const listener of this.listeners) listener(this.time);
+    return moved;
   }
 
   seek(time: number): void {

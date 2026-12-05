@@ -17,7 +17,7 @@ type Emissive = THREE.Material & { emissive: THREE.Color; emissiveIntensity: num
 const hasEmissive = (m: THREE.Material): m is Emissive => 'emissive' in m && (m as Emissive).emissive instanceof THREE.Color;
 
 /**
- * The simple tier's selection highlight: an amber emissive tint on the selected meshes, instead of
+ * The low tier's selection highlight: an amber emissive tint on the selected meshes, instead of
  * the outline pass (which needs a post-processing composer, a second render of the scene each
  * frame). Materials are shared between meshes, so each selected mesh wears its own tinted copy for as
  * long as it is selected, and gets its own material back (and the copy is disposed) on deselect. The

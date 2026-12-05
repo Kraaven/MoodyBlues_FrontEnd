@@ -14,7 +14,7 @@ interface TestFile {
   version?: number;
   duration?: number;
   objects?: { id: number; kind: number; template?: number; parent?: number; spawn?: number; del?: number }[];
-  events?: { time: number; type: number; objectId: number; a?: number }[];
+  events?: { time: number; type: number; objectId: number; a?: number; b?: number }[];
   logs?: { time: number; level: number; color: number; text: string }[];
   tracks?: TestTrack[];
   /** Replaces the encoded track section, to build damaged files. The header's track count is then `trackCount`. */
@@ -127,6 +127,7 @@ export function buildReplay(f: TestFile): ArrayBuffer {
     v.setUint8(p + 8, e.type);
     v.setUint16(p + 10, e.objectId, true);
     v.setUint16(p + 12, e.a ?? 0, true);
+    v.setUint16(p + 14, e.b ?? 0, true);
   });
   let textOffset = 0;
   logs.forEach((l, i) => {

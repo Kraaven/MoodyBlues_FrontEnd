@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronsLeft, ChevronsRight, Lock, Pause, Play } from 'lucide-react';
+import { ChevronsLeft, ChevronsRight, Lock, Pause, Play, StickyNote } from 'lucide-react';
+import type { SharedNote } from '../api/types';
 import { LogLevel, logColorHex, type Replay, type ReplayLog } from '../viewer/replay/replayFile';
 import { binLogs, type LogBin } from './logMarkers';
 import { nextLogTime, previousLogTime } from './logNav';
@@ -11,9 +12,12 @@ import { seekByUser, setSpeedByUser } from './userActions';
 import { Menu } from '../ui/Menu';
 import { cn } from '../ui/cn';
 import { formatPlayhead } from '../lib/format';
+import { formatNoteTime, noteMarkers, noteSummary, type NoteMarker } from './notes';
 
 /** Logs that land within this many pixels of each other share one marker. */
 const BIN_PX = 5;
+/** The slider's aria values change at most this often while playing. */
+const ARIA_INTERVAL_MS = 250;
 
 const LEVEL_NAME: Record<number, string> = { [LogLevel.Info]: 'Info', [LogLevel.Warning]: 'Warning', [LogLevel.Error]: 'Error' };
 
@@ -26,10 +30,16 @@ export function Timeline({
   replay,
   disabled,
   row,
+  notes = [],
+  onAddNote,
 }: {
   playback: Playback;
   replay: Replay | null;
   disabled?: boolean;
+  /** The notes to mark on the rail; clicking one moves the playhead to it. */
+  notes?: SharedNote[];
+  /** Present for the owner: the button (and the N key) that starts a note at the playhead. */
+  onAddNote?: () => void;
   /** One row, for a phone held sideways: the rail sits beside the transport and the skip buttons and total length are left out. */
   row?: boolean;
 }) {
@@ -40,7 +50,7 @@ export function Timeline({
   const speedLocked = useLocked('speed');
   const seekLocked = useLocked('seeking');
 
-  const rail = <Rail playback={playback} replay={replay} total={total} disabled={disabled} seekLocked={seekLocked} className={row ? 'min-w-0 flex-1' : 'mt-1.5'} />;
+  const rail = <Rail playback={playback} replay={replay} total={total} notes={notes} disabled={disabled} seekLocked={seekLocked} className={row ? 'min-w-0 flex-1' : 'mt-1.5'} />;
 
   return (
     // A container query, not the viewport: beside a docked window the bar is narrower than the screen it is on.
@@ -86,6 +96,11 @@ export function Timeline({
               </IconButton>
             </div>
           )}
+          {onAddNote && !row && (
+            <IconButton label="Add note" shortcut="N" size="sm" className="ml-auto shrink-0" disabled={disabled} onClick={onAddNote}>
+              <StickyNote className="h-4 w-4" />
+            </IconButton>
+          )}
           {row && rail}
         </div>
         {!row && rail}
@@ -114,12 +129,15 @@ function TimeReadout({ playback, total, showTotal }: { playback: Playback; total
 }
 
 /** The rail is also the scrub bar: with seeking locked it only shows where the playhead is. */
-function Rail({ playback, replay, total, disabled, seekLocked, className }: { playback: Playback; replay: Replay | null; total: number; disabled?: boolean; seekLocked: boolean; className?: string }) {
+function Rail({ playback, replay, total, notes, disabled, seekLocked, className }: { playback: Playback; replay: Replay | null; total: number; notes: SharedNote[]; disabled?: boolean; seekLocked: boolean; className?: string }) {
   const inert = disabled || seekLocked;
   const railRef = useRef<HTMLDivElement>(null);
   const playedRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  // The rail's width for the playhead's transform; a ref, so the clock's subscription never re-subscribes on a resize.
+  const widthRef = useRef(0);
+  const fractionRef = useRef(0);
   const [hover, setHover] = useState<{ x: number; time: number } | null>(null);
   const [hoverBin, setHoverBin] = useState<LogBin | null>(null);
   const scrubbing = useRef<{ wasPlaying: boolean } | null>(null);
@@ -127,22 +145,32 @@ function Rail({ playback, replay, total, disabled, seekLocked, className }: { pl
   useEffect(() => {
     const el = railRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => {
+      widthRef.current = entry.contentRect.width;
+      if (headRef.current) headRef.current.style.transform = `translateX(${fractionRef.current * widthRef.current}px)`;
+      setWidth(entry.contentRect.width);
+    });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  useEffect(
-    () =>
-      playback.subscribe((t) => {
-        const fraction = total > 0 ? Math.min(1, t / total) : 0;
-        if (playedRef.current) playedRef.current.style.width = `${fraction * 100}%`;
-        if (headRef.current) headRef.current.style.left = `${fraction * 100}%`;
-        railRef.current?.setAttribute('aria-valuenow', t.toFixed(2));
-        railRef.current?.setAttribute('aria-valuetext', formatPlayhead(t));
-      }),
-    [playback, total],
-  );
+  // The playhead and the played bar move with `transform`, which the compositor handles without a layout
+  // pass; `width` and `left` would lay the page out on every frame. Assistive technology hears the time
+  // at most four times a second.
+  useEffect(() => {
+    let announced = Number.NEGATIVE_INFINITY;
+    return playback.subscribe((t) => {
+      const fraction = total > 0 ? Math.min(1, t / total) : 0;
+      fractionRef.current = fraction;
+      if (playedRef.current) playedRef.current.style.transform = `scaleX(${fraction})`;
+      if (headRef.current) headRef.current.style.transform = `translateX(${fraction * widthRef.current}px)`;
+      const now = performance.now();
+      if (now - announced < ARIA_INTERVAL_MS) return;
+      announced = now;
+      railRef.current?.setAttribute('aria-valuenow', t.toFixed(2));
+      railRef.current?.setAttribute('aria-valuetext', formatPlayhead(t));
+    });
+  }, [playback, total]);
 
   const timeAt = (clientX: number) => {
     const rect = railRef.current!.getBoundingClientRect();
@@ -180,6 +208,7 @@ function Rail({ playback, replay, total, disabled, seekLocked, className }: { pl
 
   const logs = replay?.logs;
   const bins = useMemo(() => (logs ? binLogs(logs, total, width, BIN_PX) : []), [logs, total, width]);
+  const markers = useMemo(() => noteMarkers(notes, total), [notes, total]);
 
   return (
     <div className={cn('relative', className)}>
@@ -204,7 +233,7 @@ function Rail({ playback, replay, total, disabled, seekLocked, className }: { pl
         className={cn('group relative h-7 touch-none select-none', disabled ? 'cursor-default opacity-50' : seekLocked ? 'cursor-default' : 'cursor-pointer')}
       >
         <div className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full bg-fg-3/30">
-          <div ref={playedRef} className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{ width: 0 }} />
+          <div ref={playedRef} className="absolute inset-0 origin-left rounded-full bg-accent will-change-transform" style={{ transform: 'scaleX(0)' }} />
         </div>
 
         {logs &&
@@ -220,7 +249,17 @@ function Rail({ playback, replay, total, disabled, seekLocked, className }: { pl
             />
           ))}
 
-        <div ref={headRef} className="pointer-events-none absolute inset-y-0 w-0" style={{ left: 0 }}>
+        {markers.map((marker) => (
+          <NoteFlag
+            key={marker.id}
+            marker={marker}
+            onSeek={(t) => {
+              if (!disabled) seekByUser(playback, t);
+            }}
+          />
+        ))}
+
+        <div ref={headRef} className="pointer-events-none absolute inset-y-0 left-0 w-0 will-change-transform">
           <div className="absolute left-0 top-1/2 h-[18px] w-[6px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent shadow-[0_0_14px_rgb(245_181_68/0.75)] transition-transform group-hover:scale-110" />
         </div>
 
@@ -254,6 +293,30 @@ function Marker({ bin, log, onHover, onSeek }: { bin: LogBin; log: ReplayLog; on
         style={{ backgroundColor: color, boxShadow: log.level === LogLevel.Error ? `0 0 8px ${color}` : undefined }}
       />
     </span>
+  );
+}
+
+/** A note on the rail: a small flag along the top edge, clear of the log ticks in the middle. Clicking it jumps there. */
+function NoteFlag({ marker, onSeek }: { marker: NoteMarker; onSeek: (time: number) => void }) {
+  return (
+    <Tooltip
+      content={
+        <span className="block max-w-[260px]">
+          <span className="tabular font-mono text-accent">{formatNoteTime(marker.time)}</span> {noteSummary(marker.text)}
+        </span>
+      }
+    >
+      <button
+        type="button"
+        aria-label={`Note at ${formatNoteTime(marker.time)}: ${noteSummary(marker.text, 80)}`}
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => onSeek(marker.time)}
+        className="absolute top-0 flex h-[11px] w-[13px] -translate-x-1/2 cursor-pointer items-start justify-center outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        style={{ left: `${marker.fraction * 100}%` }}
+      >
+        <span aria-hidden="true" className="mt-px h-[7px] w-[7px] rotate-45 rounded-[1px] bg-accent shadow-[0_0_6px_rgb(245_181_68/0.6)]" />
+      </button>
+    </Tooltip>
   );
 }
 

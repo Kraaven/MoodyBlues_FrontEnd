@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateAmbientCube, parseSceneExtension, readNodeLightmap, sceneExtensionOf, type RGB } from './sceneExtension';
+import { parseSceneExtension, readNodeLightmap, type RGB } from './sceneExtension';
 
 const cube: RGB[] = [
   [1, 0, 0], // +X
@@ -65,38 +65,6 @@ describe('parseSceneExtension', () => {
     const s = parseSceneExtension({ version: 1, ambient: { cube: Array(6).fill([-1, Infinity, 0.5]) }, post: { tonemapping: 'odd', postExposure: NaN } })!;
     expect(s.ambientCube).toEqual(Array(6).fill([0.2, 0.2, 0.2]));
     expect(s.post).toEqual({ tonemapping: 'none', postExposure: 0 });
-  });
-
-  it('finds the extension in a glTF root', () => {
-    expect(sceneExtensionOf({ extensions: { MOODYBLUES_scene: full } })?.sun).toBe(123);
-    expect(sceneExtensionOf({ extensions: {} })).toBeNull();
-    expect(sceneExtensionOf(null)).toBeNull();
-  });
-});
-
-describe('evaluateAmbientCube', () => {
-  it('returns each face for an axis-aligned normal (axis order +X -X +Y -Y +Z -Z)', () => {
-    expect(evaluateAmbientCube(cube, [1, 0, 0])).toEqual([1, 0, 0]);
-    expect(evaluateAmbientCube(cube, [-1, 0, 0])).toEqual([0.5, 0, 0]);
-    expect(evaluateAmbientCube(cube, [0, 1, 0])).toEqual([0, 1, 0]);
-    expect(evaluateAmbientCube(cube, [0, -1, 0])).toEqual([0, 0.5, 0]);
-    expect(evaluateAmbientCube(cube, [0, 0, 1])).toEqual([0, 0, 1]);
-    expect(evaluateAmbientCube(cube, [0, 0, -1])).toEqual([0, 0, 0.5]);
-  });
-
-  it('weights faces by the squared normal components', () => {
-    const s = Math.SQRT1_2;
-    const c = evaluateAmbientCube(cube, [s, s, 0]);
-    expect(c[0]).toBeCloseTo(0.5);
-    expect(c[1]).toBeCloseTo(0.5);
-    expect(c[2]).toBeCloseTo(0);
-  });
-
-  it('is constant for a uniform cube', () => {
-    const flat: RGB[] = Array(6).fill([0.3, 0.2, 0.1]);
-    const c = evaluateAmbientCube(flat, [0.6, -0.8, 0]);
-    expect(c[0]).toBeCloseTo(0.3);
-    expect(c[2]).toBeCloseTo(0.1);
   });
 });
 

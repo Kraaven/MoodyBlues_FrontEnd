@@ -9,7 +9,7 @@ import { DEFAULT_VIEW_SETTINGS, FOV_RANGE, NEAR_RANGE, type CameraMode, type Fol
  * The backend stores this as an opaque JSON object; this module owns its meaning, and reads what it
  * is given defensively so an object written by an older or newer build never breaks a link.
  */
-export interface Lockable<T> {
+interface Lockable<T> {
   value: T;
   locked: boolean;
 }
@@ -242,11 +242,6 @@ export function resolveCameraTarget(cameras: readonly CameraInfo[], target: Came
     case 'id':
       return cameras.find((c) => c.id === target.id) ?? cameras.find((c) => c.name === target.name) ?? main;
   }
-}
-
-/** The target that selects exactly this camera (or the free camera) for one link. */
-export function targetOf(camera: CameraInfo | null): CameraTarget {
-  return camera ? { kind: 'id', id: camera.id, name: camera.name } : { kind: 'free' };
 }
 
 /** The view settings a share link starts the visitor with. */

@@ -2,8 +2,12 @@ import { Link } from 'react-router-dom';
 import { Play } from 'lucide-react';
 import type { SessionSummary } from '../../api/types';
 import { SessionStatusLabel, Tag, versionLabel } from '../../ui/Chip';
+import { SessionLabel, TagChips } from '../../ui/SessionMeta';
 import { Skeleton } from '../../ui/States';
 import { cn } from '../../ui/cn';
+import { retentionNote } from '../../lib/retention';
+import { metadataLine } from '../../lib/sessionMeta';
+import { shareState } from '../../share/shareExpiry';
 import { formatCaptured, formatCount, formatDuration, plural, sessionHandle } from '../../lib/format';
 
 /** The recordings of the scene version on screen. Choosing one plays it on this scene. */
@@ -51,11 +55,20 @@ export function RecordingsWindow({
                         <span className={cn('block truncate text-[14px]', current ? 'text-accent' : 'text-fg')}>{formatCaptured(s.createdAtUtc)}</span>
                         <span className="mt-0.5 flex items-center gap-3 text-[12px] text-fg-3">
                           <SessionStatusLabel status={s.status} />
-                          {s.isPublic && <Tag tone="accent" className="h-5 px-1.5 text-[11px]">Public</Tag>}
+                          {s.isPublic && (shareState(s) === 'expired' ? <Tag tone="caution" className="h-5 px-1.5 text-[11px]">Expired</Tag> : <Tag tone="accent" className="h-5 px-1.5 text-[11px]">Public</Tag>)}
+                          {s.pinned && <Tag className="h-5 px-1.5 text-[11px]">Kept</Tag>}
+                          {retentionNote(s)?.kind === 'deletes' && <span className="truncate">{retentionNote(s)?.text}</span>}
                           <span className="tabular">{s.durationSeconds > 0 ? formatDuration(s.durationSeconds) : '—'}</span>
                           {s.status === 'Ready' && s.errorLogCount > 0 && <span className="text-danger">{formatCount(s.errorLogCount)} err</span>}
                           {s.status === 'Ready' && s.warningLogCount > 0 && <span className="text-caution">{formatCount(s.warningLogCount)} warn</span>}
                         </span>
+                        {(s.metadata.label || metadataLine(s.metadata)) && (
+                          <span className="mt-0.5 flex min-w-0 items-center gap-2 text-[12px] text-fg-3">
+                            <SessionLabel metadata={s.metadata} className="text-fg-2" />
+                            <span className="truncate">{metadataLine(s.metadata)}</span>
+                          </span>
+                        )}
+                        <TagChips tags={s.metadata.tags} className="mt-1" />
                       </span>
                       <span className="shrink-0 font-mono text-[11px] text-fg-3">{sessionHandle(s.id)}</span>
                       <Play className={cn('h-4 w-4 shrink-0 transition-colors', current ? 'fill-accent text-accent' : 'text-fg-3 group-hover:text-fg')} strokeWidth={1.6} />

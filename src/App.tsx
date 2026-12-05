@@ -1,18 +1,31 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Route, Routes } from 'react-router-dom';
+import { AdminRoute } from './auth/AdminRoute';
 import { ProtectedRoute } from './auth/ProtectedRoute';
+import { AccountPage } from './pages/account/AccountPage';
 import { AuthPage } from './pages/auth/AuthPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+import { InvitePage } from './pages/auth/InvitePage';
+import { PrivacyPage } from './pages/legal/PrivacyPage';
+import { TermsPage } from './pages/legal/TermsPage';
+import { DocsPage } from './pages/docs/DocsPage';
+import { LandingPage } from './pages/LandingPage';
 import { LobbyPage } from './pages/LobbyPage';
+import { NotFoundPage } from './pages/NotFoundPage';
 import { NewProjectPage } from './pages/NewProjectPage';
 import { ProjectPage } from './pages/ProjectPage';
+import { RecordingsPage } from './pages/recordings/RecordingsPage';
 import { ScenePage } from './pages/scene/ScenePage';
 import { StagePreloader } from './stage/StagePreloader';
 import { PrefetchHost } from './prefetch/PrefetchHost';
 import { Mark } from './ui/Logo';
 
 // three.js, the replay engine and the studio load only when something is opened in 3D.
+// The admin dashboard is its own chunk, fetched only by administrators.
+const AdminPage = lazy(() => import('./pages/admin/AdminPage'));
 const StudioPage = lazy(() => import('./studio/StudioPage'));
+// The embeddable player is for iframes on other sites: its own chunk, and none of the app's chrome.
+const EmbedPage = lazy(() => import('./embed/EmbedPage'));
 // The persistent Stage loads in its own chunk, after the shell has painted.
 const StageHost = lazy(() => import('./stage/StageHost'));
 
@@ -34,22 +47,35 @@ export default function App() {
       <PrefetchHost />
       <Suspense fallback={<RouteFallback />}>
         <Routes>
+          <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<AuthPage key="login" mode="login" />} />
           <Route path="/register" element={<AuthPage key="register" mode="register" />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/invite" element={<InvitePage />} />
+          <Route path="/terms" element={<TermsPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+          <Route path="/docs" element={<DocsPage />} />
           {/* Public and anonymous: one shared session in the studio, read only. */}
           <Route path="/share/:token" element={<StudioPage />} />
+          {/* The same recording for an iframe: the replay and a minimal timeline, if its owner allows embedding. */}
+          <Route path="/embed/:token" element={<EmbedPage />} />
 
           <Route element={<ProtectedRoute />}>
             <Route path="/projects" element={<LobbyPage />} />
+            <Route path="/account" element={<AccountPage />} />
             <Route path="/projects/new" element={<NewProjectPage />} />
             <Route path="/projects/:projectId" element={<ProjectPage />} />
+            <Route path="/projects/:projectId/recordings" element={<RecordingsPage />} />
             <Route path="/projects/:projectId/scenes/:sceneId" element={<ScenePage />} />
             <Route path="/projects/:projectId/scenes/:sceneId/view" element={<StudioPage />} />
             <Route path="/projects/:projectId/scenes/:sceneId/sessions/:sessionId" element={<StudioPage />} />
+
+            <Route element={<AdminRoute />}>
+              <Route path="/admin/*" element={<AdminPage />} />
+            </Route>
           </Route>
 
-          <Route path="*" element={<Navigate to="/projects" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </>

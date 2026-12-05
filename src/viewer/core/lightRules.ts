@@ -7,7 +7,7 @@ import type { Look } from './look';
  * three.js objects. The exporter writes a light's bake mode (`extras.lightBake`) on the node that
  * carries the Light; three.js puts a glTF light under that node, so it is read from the light or its parent.
  */
-export type LightBake = 'realtime' | 'mixed' | 'baked';
+type LightBake = 'realtime' | 'mixed' | 'baked';
 
 /** A light's bake mode; a light that does not say is realtime. */
 export function lightBakeOf(light: THREE.Object3D): LightBake {
@@ -29,7 +29,7 @@ export function lightEnabled(light: THREE.Object3D, on: boolean, look: Look): bo
 }
 
 /** What the skip rule needs to know about a directional light. */
-export interface DirectionalInfo {
+interface DirectionalInfo {
   bake: LightBake;
 }
 
@@ -77,7 +77,7 @@ export function findSunLight(root: THREE.Object3D, sunId: number | null): THREE.
 const forward = new THREE.Vector3();
 
 /** The direction light travels from a node (its world -Z, glTF space), unit length. Writes into `out`. */
-export function lookDirection(node: THREE.Object3D, out = new THREE.Vector3()): THREE.Vector3 {
+function lookDirection(node: THREE.Object3D, out = new THREE.Vector3()): THREE.Vector3 {
   node.updateWorldMatrix(true, false);
   node.getWorldDirection(forward);
   return out.copy(forward).negate();

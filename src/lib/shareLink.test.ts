@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseStartTime, shareUrl, viewLink } from './shareLink';
+import { embedSnippet, embedUrl, parseStartTime, shareUrl, viewLink } from './shareLink';
 
 describe('shareUrl', () => {
   const token = 'abcDEF123-_abcDEF123-_abcDEF123-_abcDEF123-_a';
@@ -26,5 +26,17 @@ describe('parseStartTime', () => {
     expect(parseStartTime(null)).toBe(0);
     expect(parseStartTime('-2')).toBe(0);
     expect(parseStartTime('abc')).toBe(0);
+  });
+});
+
+describe('embed', () => {
+  it('points at the embed route', () => {
+    expect(embedUrl('https://x.test', 'tok-1')).toBe('https://x.test/embed/tok-1');
+  });
+  it('wraps it in an iframe that can go full screen', () => {
+    const html = embedSnippet('https://x.test', 'tok-1');
+    expect(html).toContain('src="https://x.test/embed/tok-1"');
+    expect(html).toMatch(/^<iframe .*><\/iframe>$/);
+    expect(html).toContain('allowfullscreen');
   });
 });

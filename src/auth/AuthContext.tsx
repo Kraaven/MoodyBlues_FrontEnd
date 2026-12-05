@@ -6,6 +6,7 @@ import type { PendingVerificationResponse, UserResponse } from '../api/types';
 import { prefetcher } from '../prefetch/prefetcher';
 import { sceneCache } from '../prefetch/sceneCache';
 import { AuthContext, type AuthUser } from './context';
+import { requestInviteAccept, requestLogin, requestPasswordResetSignIn, requestRegistrationVerify, verifyLoginCode, type LoginResult } from './loginFlow';
 
 /**
  * The signed-in user. The session itself lives in httpOnly cookies (see api/client.ts), so on
@@ -20,6 +21,10 @@ async function probeSession(): Promise<UserResponse | null> {
     if (!(err instanceof ApiError) || err.status !== 401) throw err;
   }
   return (await refreshSession()) ? me() : null;
+}
+
+function toUser(response: UserResponse): AuthUser {
+  return { userId: response.userId, email: response.email, isAdmin: response.isAdmin === true };
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -42,34 +47,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [signOut]);
 
   useEffect(() => {
+    // The embed player is anonymous and never reads the user: skip the probe (and its 401s in the console).
+    // /share keeps it, since the owner sees extra controls there.
+    if (window.location.pathname.startsWith('/embed/')) {
+      setIsLoading(false);
+      return;
+    }
     probeSession()
-      .then((me) => setUser(me ? { userId: me.userId, email: me.email } : null))
+      .then((me) => setUser(me ? toUser(me) : null))
       .catch(() => setUser(null))
       .finally(() => setIsLoading(false));
   }, []);
 
   const accept = useCallback((response: UserResponse) => {
     setExpired(false);
-    setUser({ userId: response.userId, email: response.email });
+    setUser(toUser(response));
   }, []);
 
   const login = useCallback(
-    async (email: string, password: string) =>
-      accept(await apiJson<UserResponse>('/auth/login', { method: 'POST', body: { email, password }, auth: false })),
+    async (email: string, password: string): Promise<LoginResult> => {
+      const result = await requestLogin(email, password);
+      if (result.kind === 'signedIn') accept(result.user);
+      return result;
+    },
+    [accept],
+  );
+
+  const verifyLogin = useCallback(
+    async (email: string, password: string, code: string) => accept(await verifyLoginCode(email, password, code)),
     [accept],
   );
 
   const register = useCallback(
-    (email: string, password: string) =>
-      apiJson<PendingVerificationResponse>('/auth/register', { method: 'POST', body: { email, password }, auth: false }),
+    (email: string) => apiJson<PendingVerificationResponse>('/auth/register', { method: 'POST', body: { email }, auth: false }),
     [],
   );
 
   const verifyRegistration = useCallback(
-    async (email: string, code: string) =>
-      accept(await apiJson<UserResponse>('/auth/register/verify', { method: 'POST', body: { email, code }, auth: false })),
+    async (email: string, code: string, password: string, acceptTerms: boolean) =>
+      accept(await requestRegistrationVerify(email, code, password, acceptTerms)),
     [accept],
   );
+
+  const acceptInvite = useCallback(
+    async (email: string, code: string, password: string, acceptTerms: boolean) => accept(await requestInviteAccept(email, code, password, acceptTerms)),
+    [accept],
+  );
+
+  const endSession = useCallback(() => signOut(false), [signOut]);
 
   const requestPasswordReset = useCallback(
     (email: string) => apiJson<PendingVerificationResponse>('/auth/password/forgot', { method: 'POST', body: { email }, auth: false }),
@@ -77,8 +102,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const resetPassword = useCallback(
-    async (email: string, code: string, newPassword: string) =>
-      accept(await apiJson<UserResponse>('/auth/password/reset', { method: 'POST', body: { email, code, newPassword }, auth: false })),
+    async (email: string, code: string, newPassword: string) => {
+      const result = await requestPasswordResetSignIn(email, code, newPassword);
+      if (result.kind === 'signedIn') accept(result.user);
+      return result;
+    },
     [accept],
   );
 
@@ -89,8 +117,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [signOut]);
 
   const value = useMemo(
-    () => ({ user, isLoading, expired, login, register, verifyRegistration, requestPasswordReset, resetPassword, logout }),
-    [user, isLoading, expired, login, register, verifyRegistration, requestPasswordReset, resetPassword, logout],
+    () => ({ user, isLoading, expired, login, verifyLogin, register, verifyRegistration, acceptInvite, adoptSession: accept, endSession, requestPasswordReset, resetPassword, logout }),
+    [user, isLoading, expired, login, verifyLogin, register, verifyRegistration, acceptInvite, accept, endSession, requestPasswordReset, resetPassword, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

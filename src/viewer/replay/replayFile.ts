@@ -51,7 +51,7 @@ const EVENT_TYPES: Record<number, ReplayEventType> = {
   19: 'DataGap',
 };
 
-export interface ReplayEvent {
+interface ReplayEvent {
   /** Seconds since the start of the session. */
   time: number;
   type: ReplayEventType;
@@ -109,13 +109,20 @@ export function logColorHex(color: number): string {
   return LOG_COLORS[color] ?? LOG_COLORS[0];
 }
 
-/** A Hermite curve: per key a time, a value and in/out slopes (units per second). */
+/**
+ * A Hermite curve in the file's own form: per key a time, a value and in/out tangents. A tangent
+ * is the value change it contributes over its own segment (slope times segment length), so the
+ * curve between two keys evaluates directly from these numbers; see `TrackCursor`.
+ */
 export interface ReplayTrack {
   dimension: 3 | 4;
   /** Seconds since session start, strictly increasing. */
   times: Float64Array;
+  /** `dimension` numbers per key. */
   values: Float32Array;
+  /** Per key, the tangent that ends the segment before it; zero for the first key. */
   inTangents: Float32Array;
+  /** Per key, the tangent that starts the segment after it; zero for the last key. */
   outTangents: Float32Array;
 }
 
@@ -228,12 +235,12 @@ function readTrack(reader: VarintReader, channel: ReplayChannel, keyCount: numbe
     }
   }
 
-  // A tangent is stored as the value change it contributes over its own segment (slope * dt).
-  // The first key's in-tangent and the last key's out-tangent bound no segment and stay 0.
+  // A tangent is stored as the value change it contributes over its own segment (slope * dt), and
+  // kept that way. The first key's in-tangent and the last key's out-tangent bound no segment and stay 0.
   for (let c = 0; c < dim; c++) {
     for (let k = 0; k < keyCount; k++) {
-      if (k > 0) inTangents[k * dim + c] = reader.zigzag() / valueScale / (times[k] - times[k - 1]);
-      if (k < keyCount - 1) outTangents[k * dim + c] = reader.zigzag() / valueScale / (times[k + 1] - times[k]);
+      if (k > 0) inTangents[k * dim + c] = reader.zigzag() / valueScale;
+      if (k < keyCount - 1) outTangents[k * dim + c] = reader.zigzag() / valueScale;
     }
   }
 
@@ -289,9 +296,10 @@ export function parseReplay(buffer: ArrayBuffer): Replay {
   for (let i = 0; i < objectCount; i++) {
     const o = objectTableOffset + i * OBJECT_ENTRY_SIZE;
     const kind = view.getUint8(o + 2);
+    if (kind > ReplayObjectKind.SpawnedPart) throw new ReplayFormatError(`The replay file is damaged: unknown object kind ${kind}.`);
     const obj: ReplayObject = {
       objectId: view.getUint16(o, true),
-      kind: (kind <= 2 ? kind : ReplayObjectKind.Scene) as ReplayObjectKind,
+      kind: kind as ReplayObjectKind,
       templateObjectId: view.getUint16(o + 4, true),
       initialParentObjectId: view.getUint16(o + 6, true),
       spawnTime: view.getFloat64(o + 8, true),
@@ -304,8 +312,9 @@ export function parseReplay(buffer: ArrayBuffer): Replay {
   const events: ReplayEvent[] = [];
   for (let i = 0; i < eventCount; i++) {
     const o = eventTableOffset + i * EVENT_ENTRY_SIZE;
-    const type = EVENT_TYPES[view.getUint8(o + 8)];
-    if (!type) continue; // forward compatibility: ignore event types this viewer doesn't know
+    const code = view.getUint8(o + 8);
+    const type = EVENT_TYPES[code];
+    if (!type) throw new ReplayFormatError(`The replay file is damaged: unknown event type ${code}.`);
     events.push({
       time: view.getFloat64(o, true),
       type,

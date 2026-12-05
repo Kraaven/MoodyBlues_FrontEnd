@@ -105,14 +105,6 @@ function defaultRect(bounds: Bounds, existing: number): WindowRect {
 
 const without = (list: string[], id: string) => list.filter((x) => x !== id);
 
-type WindowState = 'closed' | 'floating' | 'docked';
-
-export function windowState(layout: ScopeLayout, id: string): WindowState {
-  if (layout.open.includes(id)) return 'floating';
-  if (layout.docked.includes(id)) return 'docked';
-  return 'closed';
-}
-
 /** Whether a window can be seen right now (floating, or the front tab of an open dock). */
 export function isShown(layout: ScopeLayout, id: string): boolean {
   if (layout.open.includes(id)) return true;

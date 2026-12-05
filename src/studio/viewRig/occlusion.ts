@@ -24,7 +24,7 @@ export function armShare(hit: number | null, distance: number): number {
 }
 
 /** The smallest share of `distance` the arm may keep. */
-export function armFloor(distance: number): number {
+function armFloor(distance: number): number {
   return Math.min(1, Math.max(MIN_SHARE, MIN_METRES / distance));
 }
 

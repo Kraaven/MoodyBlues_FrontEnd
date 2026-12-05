@@ -286,14 +286,6 @@ function SceneWarnings({ scene }: { scene: SceneDetail }) {
       body: `${current.errorMessage ? `${current.errorMessage}. ` : ''}Replays use the unoptimized upload, which is larger and slower to open.`,
     });
   }
-  if (current && current.skippedMeshCount > 0) {
-    warnings.push({
-      key: 'skipped',
-      icon: 'warn',
-      title: `${plural(current.skippedMeshCount, 'mesh', 'meshes')} left out of this export`,
-      body: 'Unity could not read them, so they are missing from replays. Run MoodyBlues > Make Scene Meshes Readable, or export from the Editor with MoodyBlues > Export This Scene.',
-    });
-  }
   if (warnings.length === 0) return null;
   return (
     <div className="mt-6 space-y-2">

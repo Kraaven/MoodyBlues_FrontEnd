@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { collectGeometries, collectTextures, inspectScene, materialRows, vertexStats } from './inspection';
+import { collectGeometries, collectTextures, inspectScene, materialRows } from './inspection';
 
 function texture(name: string, width: number, height: number): THREE.Texture {
   const t = new THREE.Texture({ width, height } as unknown as HTMLImageElement);
@@ -71,20 +71,6 @@ describe('collectGeometries', () => {
     root.add(mesh('Small', new THREE.BoxGeometry(), new THREE.MeshBasicMaterial()), mesh('Big', new THREE.SphereGeometry(1, 32, 32), new THREE.MeshBasicMaterial()));
     const list = collectGeometries(root);
     expect(list[0].vertexCount).toBeGreaterThan(list[1].vertexCount);
-  });
-});
-
-describe('vertexStats', () => {
-  it('counts model, regular and instanced vertices separately', () => {
-    const box = new THREE.BoxGeometry();
-    const perBox = box.attributes.position.count;
-    const root = new THREE.Group();
-    root.add(mesh('Plain', box, new THREE.MeshBasicMaterial()));
-    root.add(new THREE.InstancedMesh(box, new THREE.MeshBasicMaterial(), 10));
-    const stats = vertexStats(root);
-    expect(stats.regular).toBe(perBox);
-    expect(stats.instanced).toBe(perBox * 10);
-    expect(stats.model).toBe(perBox * 2);
   });
 });
 

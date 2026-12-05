@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useRecentActivity } from '../pages/useRecentActivity';
 import { cn } from '../ui/cn';
+import { LegalLinks } from '../pages/legal/TermsAgreement';
 import { TopBar, type Crumb } from './TopBar';
 
 /**
@@ -21,6 +22,9 @@ export function WorkspaceLayout({ children, crumbs }: { children: ReactNode; cru
       <main id="main" className="relative isolate min-w-0 flex-1">
         {children}
       </main>
+      <footer className="shrink-0 border-t border-rule px-5 py-4 text-[12px] sm:px-8">
+        <LegalLinks />
+      </footer>
     </div>
   );
 }

@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { FRAME_DIRECTION, framePose } from '../viewer/core/gltf';
 import { Ground } from '../viewer/core/Ground';
-import { toneMappingFor } from '../viewer/core/look';
+import { TIERS, toneMappingFor } from '../viewer/core/look';
 import { SelectionOutline } from '../viewer/core/SelectionOutline';
 import { SelectionTint } from '../viewer/core/SelectionTint';
 import { ReplayPlayer } from '../viewer/replay/ReplayPlayer';
@@ -11,7 +11,9 @@ import { useReplayBinding } from './binding';
 import { cloneScene } from '../stage/sceneAssets';
 import { applySceneLights, applyShadows, gridCell, prepareScene, useStagedScene } from '../stage/SceneContent';
 import { LookLights } from '../stage/SceneLights';
-import { effectiveLook, useEffectiveLook, useQualityTier, useShadowsOn } from '../stage/lookState';
+import { effectiveLook, useEffectiveLook, useShadowsOn } from '../stage/lookState';
+import { FrameCap, ShadowScheduler } from '../stage/pacing';
+import { useQuality } from '../stage/quality';
 import { reducedMotion } from '../stage/support';
 import { useRedraw } from '../stage/redraw';
 import { captureSnapshot } from '../stage/snapshotCapture';
@@ -58,7 +60,9 @@ export default function StudioContent() {
   const [player, setPlayer] = useState<ReplayPlayer | null>(null);
   const { redraw, shadowsChanged } = useRedraw();
   const look = useEffectiveLook();
-  const tier = useQualityTier();
+  const tier = useQuality((s) => s.tier);
+  const selection = useQuality((s) => s.runtime.selection);
+  const spec = TIERS[tier];
   const shadows = useShadowsOn(settings.shadows);
   const mapper = toneMappingFor(look, useStage((s) => s.game?.moody.scene.post ?? null)).mapper;
 
@@ -100,6 +104,14 @@ export default function StudioContent() {
   }, [cameras]);
   const cameraNode = useCallback((id: number) => player?.getObject(id) ?? cameraNodes.current.get(id), [player]);
 
+  // Shadows are drawn when the replay says something moved (or a light, a setting or the view changed, which ask
+  // through `shadowsChanged`), not on every frame; the tier may also cap how often, and how many frames a second.
+  const pace = useMemo(() => ({ shadows: new ShadowScheduler(), frames: new FrameCap() }), []);
+  useEffect(() => {
+    pace.shadows.setLimit(spec.shadowHz);
+    pace.frames.setRate(spec.frameCap);
+  }, [pace, spec]);
+
   // The canvas draws on demand: a seek, a pause or a speed change while the clock is stopped needs a frame.
   useEffect(() => {
     if (!playback) return;
@@ -133,13 +145,14 @@ export default function StudioContent() {
   }, [camera, settings.fov, redraw]);
 
   // Advance the clock and keep the selection pointing at the right node. While the clock runs every
-  // frame asks for the next one, and the shadows move with the replay.
+  // frame asks for the next one (at the tier's frame rate), and the shadows follow what moved.
   useFrame(({ gl: renderer, invalidate }, delta) => {
-    playback?.advance(delta);
-    if (playback?.playing) {
-      renderer.shadowMap.needsUpdate = true;
-      invalidate();
-    }
+    const now = performance.now();
+    pace.frames.drawn(now);
+    const moved = playback?.advance(delta) ?? false;
+    if (moved) pace.shadows.request();
+    if (pace.shadows.take(now)) renderer.shadowMap.needsUpdate = true;
+    if (playback?.playing || pace.shadows.waiting) pace.frames.request(now, () => invalidate(), requestAnimationFrame);
     const studio = useStudio.getState();
     if (player && studio.selectedId !== null) {
       studio.resolveSelected(player.getObject(studio.selectedId) ?? null);
@@ -265,8 +278,8 @@ export default function StudioContent() {
         <>
           <Ground plan={bounds.ground} fadeDistance={Math.max(40, bounds.radius * 5)} cellSize={gridCell(bounds.radius)} grid={settings.grid} shadows={shadows} />
           {settings.cameraGizmos && cameras.length > 0 && <CameraGizmos cameras={cameras} focusId={focusCameraId} hiddenId={cameraMode === 'firstPerson' ? focusCameraId : null} depth={gizmoSize} />}
-          {/* The outline pass renders the scene through a buffer every frame, so it exists only while something is selected, and never on the simple tier, which tints the selection instead. */}
-          {selected && (tier === 'simple' ? <SelectionTint object={selected} /> : <SelectionOutline object={selected} mapper={mapper} />)}
+          {/* The outline pass renders the scene through a buffer every frame, so it exists only while something is selected, and never where the selection is a tint (the low tier, or once the governor gave the outline up). */}
+          {selected && (selection === 'tint' ? <SelectionTint object={selected} /> : <SelectionOutline object={selected} mapper={mapper} resolutionScale={spec.outlineScale} />)}
         </>
       )}
     </>

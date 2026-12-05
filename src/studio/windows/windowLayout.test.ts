@@ -13,8 +13,14 @@ import {
   sanitize,
   toFrame,
   toggleWindow,
-  windowState,
+  type ScopeLayout,
 } from './windowLayout';
+
+function windowState(layout: ScopeLayout, id: string): 'closed' | 'floating' | 'docked' {
+  if (layout.open.includes(id)) return 'floating';
+  if (layout.docked.includes(id)) return 'docked';
+  return 'closed';
+}
 
 const BOUNDS = { w: 1400, h: 900 };
 

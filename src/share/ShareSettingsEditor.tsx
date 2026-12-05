@@ -10,7 +10,7 @@ import { cn } from '../ui/cn';
 import { PANEL_IDS, type CameraTarget, type PanelId, type ShareSettings } from './shareSettings';
 
 /** A camera the scene exports, as the editor offers it. */
-export interface CameraChoice {
+interface CameraChoice {
   id: number;
   name: string;
 }

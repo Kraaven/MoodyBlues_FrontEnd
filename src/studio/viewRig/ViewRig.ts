@@ -7,14 +7,14 @@ import { AngleSpring, Spring, Spring3, wrapAngle } from './springs';
 import { VelocityEstimator } from './velocity';
 
 /** Seconds the viewer takes to close most of the gap to where it should stand, to what it looks at, and to turn. */
-export const POSITION_SMOOTH = 0.28;
-export const TARGET_SMOOTH = 0.16;
-export const HEADING_SMOOTH = 0.35;
+const POSITION_SMOOTH = 0.28;
+const TARGET_SMOOTH = 0.16;
+const HEADING_SMOOTH = 0.35;
 /** The user's nudge (orbit angles) eases back after this long without input, over about the return time. */
 export const RETURN_DELAY = 2;
 const RETURN_SMOOTH = 0.45;
 /** Entering or leaving first person takes this long. */
-export const BLEND_SECONDS = 0.5;
+const BLEND_SECONDS = 0.5;
 /** The user's distance, as a multiple of the default, stays within these. */
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
@@ -26,7 +26,7 @@ const SETTLED = 1e-3;
 /** Orbit input smaller than this (radians, or log of the distance ratio) in a frame is not the user. */
 const INPUT_EPSILON = 1e-4;
 
-export type RigMode = 'follow' | 'firstPerson';
+type RigMode = 'follow' | 'firstPerson';
 
 /** What the rig needs to know each frame. The vectors are read, never kept. */
 export interface RigInput {
@@ -57,7 +57,7 @@ export interface RigInput {
   fov: number;
 }
 
-export interface RigOutput {
+interface RigOutput {
   position: THREE.Vector3;
   target: THREE.Vector3;
   /** The camera's rotation while `firstPerson` is above 0; otherwise the camera just looks at the target. */

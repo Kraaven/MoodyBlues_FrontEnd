@@ -29,13 +29,13 @@ export type SceneSky =
   | { type: 'color'; color: RGB }
   | { type: 'other' };
 
-export interface ScenePost {
+interface ScenePost {
   tonemapping: 'none' | 'neutral' | 'aces';
   /** Exposure in stops (EV). */
   postExposure: number;
 }
 
-export interface SceneLightmap {
+interface SceneLightmap {
   /** A glTF texture index. */
   texture: number;
   /** Decode: rgb * a * range. */
@@ -152,26 +152,6 @@ export function parseSceneExtension(raw: unknown): MoodyScene | null {
   } catch {
     return null;
   }
-}
-
-/** The extension out of a parsed glTF's root `extensions`. */
-export function sceneExtensionOf(json: unknown): MoodyScene | null {
-  return parseSceneExtension(record(record(json).extensions)[EXTENSION_NAME]);
-}
-
-/**
- * The ambient light for a surface whose world normal (glTF space) is `n`: Valve's "ambient cube",
- * which the fragment shader mirrors. Each axis contributes in proportion to the square of the normal
- * component, taking the face on the side the normal points to.
- */
-export function evaluateAmbientCube(cube: readonly RGB[], n: readonly [number, number, number]): RGB {
-  const xx = n[0] * n[0];
-  const yy = n[1] * n[1];
-  const zz = n[2] * n[2];
-  const x = cube[n[0] >= 0 ? 0 : 1];
-  const y = cube[n[1] >= 0 ? 2 : 3];
-  const z = cube[n[2] >= 0 ? 4 : 5];
-  return [xx * x[0] + yy * y[0] + zz * z[0], xx * x[1] + yy * y[1] + zz * z[1], xx * x[2] + yy * y[2] + zz * z[2]];
 }
 
 /** What a node's `extras.lightmap` says. */

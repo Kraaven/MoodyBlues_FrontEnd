@@ -30,7 +30,7 @@ export interface IndexStore {
   save(entries: CacheEntry[]): Promise<void>;
 }
 
-export interface SceneCacheOptions {
+interface SceneCacheOptions {
   maxBytes: number;
   /** Storage quota in bytes when the browser reports one; the cache never takes more than half. */
   quota: () => Promise<number | null>;
