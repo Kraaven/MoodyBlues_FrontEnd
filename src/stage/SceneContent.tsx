@@ -11,6 +11,7 @@ import { warmUp } from '../viewer/core/warmup';
 import { inspectScene } from '../inspector/inspection';
 import { useStudio } from '../studio/studioStore';
 import { acquireScene, gameSceneOf, isAbortError } from './sceneAssets';
+import { holdsFraming, takeReframe } from './handoff';
 import { LookLights } from './SceneLights';
 import { applyGameSun, effectiveLook, shadowsOn, useEffectiveLook, useShadowsOn } from './lookState';
 import { currentQualityTier } from './quality';
@@ -201,7 +202,10 @@ export function useStagedScene(
       useStage.getState().setSceneRadius(bounds.radius);
       const fill = regionFill(window.innerWidth, window.innerHeight, useStage.getState().inset);
       const pose = framePose(root, perspective.fov, { direction: FRAME_DIRECTION, fill });
-      if (pose && needsFraming(url, fill)) {
+      // A recording opening from the project home keeps the camera where it is (already framed on this
+      // version); a backdrop that follows the studio flies back to the whole-scene framing.
+      const back = Boolean(useStage.getState().view.backdrop) && takeReframe();
+      if (pose && !holdsFraming(url) && (back || needsFraming(url, fill))) {
         useStage.getState().setCameraPose({ position: pose.position, target: pose.target }, 1000);
         useStage.getState().setFramedKey(url, fill);
       }

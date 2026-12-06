@@ -16,6 +16,7 @@ import { NewProjectPage } from './pages/NewProjectPage';
 import { ProjectHome } from './pages/project/ProjectHome';
 import { ProjectSettingsPage } from './pages/settings/ProjectSettingsPage';
 import { SetupPage } from './pages/setup/SetupPage';
+import { loadStudioPage } from './studio/studioChunk';
 import { StagePreloader } from './stage/StagePreloader';
 import { PrefetchHost } from './prefetch/PrefetchHost';
 import { Mark } from './ui/Logo';
@@ -23,7 +24,7 @@ import { Mark } from './ui/Logo';
 // three.js, the replay engine and the studio load only when something is opened in 3D.
 // The admin dashboard is its own chunk, fetched only by administrators.
 const AdminPage = lazy(() => import('./pages/admin/AdminPage'));
-const StudioPage = lazy(() => import('./studio/StudioPage'));
+const StudioPage = lazy(loadStudioPage);
 // The embeddable player is for iframes on other sites: its own chunk, and none of the app's chrome.
 const EmbedPage = lazy(() => import('./embed/EmbedPage'));
 // The persistent Stage loads in its own chunk, after the shell has painted.

@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useRecentActivity } from '../pages/useRecentActivity';
 import { cn } from '../ui/cn';
 import { LegalLinks } from '../pages/legal/TermsAgreement';
+import { justClosed, useHandoff } from '../stage/handoff';
 import { useBackdropAvailable } from '../stage/useProjectBackdrop';
 import { TopBar, type Crumb } from './TopBar';
 
@@ -13,9 +14,16 @@ import { TopBar, type Crumb } from './TopBar';
  * `useDemoBackdrop`): it paints no surface of its own, only a scrim that keeps text readable, and the
  * top bar turns to glass. Where no backdrop is drawn (a narrow screen, no WebGL) it falls back to the
  * plain surface.
+ *
+ * Opening a recording fades the whole page out (the stage rises behind it); a page that appears as the
+ * studio closes fades in (see stage/handoff.ts).
  */
 export function WorkspaceLayout({ children, crumbs, backdrop = false }: { children: ReactNode; crumbs?: Crumb[]; backdrop?: boolean }) {
   const over = useBackdropAvailable() && backdrop;
+  const leaving = useHandoff((s) => s.leaving);
+  const [arriving] = useState(justClosed);
+  // Whatever happens next (the recording opened, or the click came to nothing), the page is shown again once it is left.
+  useEffect(() => () => useHandoff.setState({ leaving: false }), []);
   const { now } = useRecentActivity();
   const first = now[0];
   const liveHref =
@@ -24,7 +32,7 @@ export function WorkspaceLayout({ children, crumbs, backdrop = false }: { childr
       : undefined;
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className={cn('flex min-h-dvh flex-col', leaving && 'handoff-out', arriving && 'handoff-in')}>
       {/* Above the Stage (-z-10), below the page: a vertical wash, heavier toward the bottom where the content is. */}
       {over && <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-[9] bg-linear-to-b from-ink-2/60 to-ink-2/85" />}
       <TopBar crumbs={crumbs} live={now.length > 0} liveHref={liveHref} glass={over} />

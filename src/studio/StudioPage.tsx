@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   ArrowLeft,
@@ -32,7 +32,9 @@ import { usePrefetchFocus } from '../prefetch/usePrefetchFocus';
 import type { SceneVersion, SharedNote, SharedSessionDetail } from '../api/types';
 import { useReplayQuery } from './useReplayQuery';
 import { useReplayBinding } from './binding';
+import { leaveStudio } from './leave';
 import { Playback } from './playback';
+import { isPlainClick, releaseEntry, studioOpen, useHandoff } from '../stage/handoff';
 import { StageNotice } from '../stage/StageNotice';
 import { StageSurface } from '../stage/StageSurface';
 import { idleView, useStage, type StageView } from '../stage/store';
@@ -108,6 +110,9 @@ export default function StudioPage() {
     [token, projectId, sceneId, sessionId],
   );
   const [playback] = useState(() => new Playback());
+  const navigate = useNavigate();
+  const chrome = useHandoff((s) => s.chrome);
+  useEffect(studioOpen, []);
   const sceneState = useStage((s) => s.scene);
   const region = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
@@ -307,6 +312,17 @@ export default function StudioPage() {
   const showTimeline = hasSession;
   const timelineHeight = useElementHeight(timelineRef, showTimeline);
   const backHref = `/projects/${projectId}?scene=${encodeURIComponent(sceneId ?? '')}`;
+  // Back flies the camera out to the whole scene and slides the controls away before the project home takes over.
+  const goBack = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainClick(e)) return;
+    e.preventDefault();
+    leaveStudio(playback, () => navigate(backHref));
+  };
+  // The controls wait for the opening flight, which starts them. Where none is coming (nothing to play, a failure) they must not stay away.
+  const noFlight = !hasSession || Boolean(error) || replay.isError || sceneState.status === 'error' || (detail !== undefined && !ready);
+  useEffect(() => {
+    if (noFlight) releaseEntry();
+  }, [noFlight]);
 
   const toggleFullscreen = () => (document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen?.().catch(() => undefined));
   const tools: RailTool[] = [
@@ -349,7 +365,7 @@ export default function StudioPage() {
   );
 
   return (
-    <div className="fixed inset-0 flex overflow-hidden">
+    <div className="fixed inset-0 flex overflow-hidden" data-chrome={chrome}>
       <div className="relative min-w-0 flex-1">
         <StageSurface className="absolute inset-0 z-0 touch-none" />
         {/* The part of the view the 3D centres in. */}
@@ -371,7 +387,7 @@ export default function StudioPage() {
             {/* The top bar: where you are, then the view's buttons. Laid out in one row so the two can never overlap. */}
             <div className="absolute inset-x-0 top-0 flex items-start gap-3">
               {(() => {
-                const cardClass = cn('glass group pointer-events-auto flex min-w-0 max-w-[320px] flex-1 items-center gap-3 rounded-[10px] border border-rule-strong/60 px-3.5', phone ? 'h-11' : 'h-12');
+                const cardClass = cn('chrome chrome-left glass group pointer-events-auto flex min-w-0 max-w-[320px] flex-1 items-center gap-3 rounded-[10px] border border-rule-strong/60 px-3.5', phone ? 'h-11' : 'h-12');
                 const label = (
                   <span className="min-w-0">
                     <span className="block truncate text-[15px] font-medium leading-5 text-fg" title={name}>
@@ -395,14 +411,14 @@ export default function StudioPage() {
                 return sharedView ? (
                   <div className={cardClass}>{label}</div>
                 ) : (
-                  <Link to={backHref} className={cn(cardClass, 'transition-colors hover:border-fg-3/60')}>
+                  <Link to={backHref} onClick={goBack} className={cn(cardClass, 'transition-colors hover:border-fg-3/60')}>
                     <ArrowLeft className="h-5 w-5 shrink-0 text-fg transition-transform group-hover:-translate-x-0.5" />
                     {label}
                   </Link>
                 );
               })()}
 
-              <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
+              <div className="chrome chrome-top pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
                 {phone ? (
                   <IconButton label="Settings" aria-expanded={settingsOpen} active={settingsOpen} className="glass h-11 w-11 border border-rule-strong/60" onClick={() => setSettingsOpen((o) => !o)}>
                     <SlidersHorizontal className="h-5 w-5" strokeWidth={1.6} />
@@ -432,7 +448,7 @@ export default function StudioPage() {
 
             {/* Right: the tools, centred beside the view, down to the bottom edge; too many for a short screen, they scroll. A phone has none. */}
             {!phone && (
-              <div className="pointer-events-none absolute bottom-0 right-0 top-14 z-20 flex items-center justify-end">
+              <div className="chrome chrome-right pointer-events-none absolute bottom-0 right-0 top-14 z-20 flex items-center justify-end">
                 <WindowRail scope={scope} windows={windows} tools={tools} />
               </div>
             )}
@@ -456,7 +472,7 @@ export default function StudioPage() {
 
             {hasSession && (
               // Beside the rail, never under it.
-              <div ref={timelineRef} className={cn('pointer-events-auto absolute bottom-0 left-0', phone ? 'right-0' : 'right-[68px]')}>
+              <div ref={timelineRef} className={cn('chrome chrome-bottom pointer-events-auto absolute bottom-0 left-0', phone ? 'right-0' : 'right-[68px]')}>
                 <Timeline playback={playback} replay={replay.data ?? null} disabled={!replay.data || sceneState.status !== 'ready'} row={phone && landscape} notes={notes} onAddNote={canNote && !phone ? addNote : undefined} />
               </div>
             )}
@@ -464,7 +480,7 @@ export default function StudioPage() {
         </div>
 
         {!phone && (
-          <div className="pointer-events-none absolute inset-0 z-20">
+          <div className="chrome pointer-events-none absolute inset-0 z-20">
             <div className="absolute inset-0" style={{ bottom: showTimeline ? timelineHeight + 24 : 16, top: 0 }}>
               <FloatingWindows scope={scope} windows={windows} />
             </div>
@@ -472,7 +488,7 @@ export default function StudioPage() {
         )}
       </div>
 
-      {!phone && <WindowDock scope={scope} windows={windows} />}
+      {!phone && <WindowDock scope={scope} windows={windows} className="chrome" />}
       {debugOpen && (
         <Suspense fallback={null}>
           <DebugWindow />

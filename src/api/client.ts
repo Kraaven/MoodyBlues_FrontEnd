@@ -10,7 +10,8 @@
  * it, which a cross-site form cannot add, so it doubles as CSRF protection.
  */
 
-const API_BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8765';
+// A trailing slash in the configured address would turn every path into `//auth/...`, which the server does not route.
+const API_BASE_URL: string = (import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8765').replace(/\/+$/, '');
 
 const CLIENT_HEADER = 'X-MoodyBlues-Client';
 const CLIENT_VALUE = 'dashboard';

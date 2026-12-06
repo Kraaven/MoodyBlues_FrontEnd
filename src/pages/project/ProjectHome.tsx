@@ -6,6 +6,7 @@ import { hasLiveSessions, useProject, useProjectSessions } from '../../api/queri
 import { usePrefetchFocus } from '../../prefetch/usePrefetchFocus';
 import { SetupBanner } from '../../shell/SetupGuide';
 import { PageBody, PageHeader, WorkspaceLayout } from '../../shell/WorkspaceLayout';
+import { loadStudioPage } from '../../studio/studioChunk';
 import { useProjectBackdrop } from '../../stage/useProjectBackdrop';
 import { LinkButton } from '../../ui/Button';
 import { ErrorState, Skeleton } from '../../ui/States';
@@ -31,6 +32,12 @@ export function ProjectHome() {
   const detail = project.data;
   useWindowTitle(detail?.name ?? 'Project');
   useProjectBackdrop(detail);
+
+  // Opening a recording goes straight to the studio: fetch its code once the page has settled, so no route fallback flashes in between.
+  useEffect(() => {
+    const idle = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 300));
+    idle(() => void loadStudioPage());
+  }, []);
 
   const update = useCallback(
     (patch: Partial<RecordingsFilter>) => {

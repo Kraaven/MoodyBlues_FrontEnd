@@ -1,13 +1,17 @@
-/** How long the whole scene is shown before the camera flies in, and how long that flight takes. */
-export const INTRO_HOLD_MS = 700;
+/**
+ * How long the whole scene is shown before the camera flies in, how long that flight takes, and how
+ * long the camera takes to settle on the whole scene (the glide runs inside the hold).
+ */
+export const INTRO_HOLD_MS = 600;
 export const INTRO_FLY_MS = 1600;
+export const INTRO_FRAME_MS = 500;
 
 /** What the intro does to the studio; the page wires these to the playback clock and the camera. */
 interface IntroActions {
   /** Stop the clock at the start of the recording. */
   pause: () => void;
-  /** Cut to the whole scene in view. */
-  showScene: () => void;
+  /** Glide to the whole scene in view over `durationMs`, framed for the window as it is now. */
+  showScene: (durationMs: number) => void;
   /** Move to the framing of the focused camera; 0 cuts. */
   flyToCamera: (durationMs: number) => void;
   /** Start the recording. */
@@ -28,6 +32,15 @@ export function introPlan({ urlStart, shareStart, gated, fromStart }: { urlStart
   return { startTime: urlStart > 0 ? urlStart : shareStart, playAtEnd: gated || urlStart <= 0 };
 }
 
+interface StartOptions {
+  hasCameras: boolean;
+  reduced: boolean;
+  /** Wait at the overview for `go()` (a shared link's welcome card). */
+  waitForGo?: boolean;
+  /** The camera is already on the whole scene: skip the overview. */
+  alreadyFramed?: boolean;
+}
+
 type IntroPhase = 'idle' | 'waiting' | 'overview' | 'flying' | 'done';
 
 /**
@@ -36,14 +49,17 @@ type IntroPhase = 'idle' | 'waiting' | 'overview' | 'flying' | 'done';
  * sequencing is tested on its own. Any input, or asking for less motion, goes straight to the end
  * state (camera at its framing, playing); a scene without cameras is framed and played.
  *
+ * The page starts it once the scene and the replay are both ready, so the hold is only ever shown
+ * over a finished scene. With `alreadyFramed` (the camera is on the whole scene already, as when a
+ * recording opens from the project home) there is no overview: the flight starts at once.
+ *
  * With `waitForGo` (the welcome card of a shared link) it stops at the overview, paused, until
  * `go()`; input does nothing meanwhile, and `go()` then runs the hold, the flight and play.
  */
 export class Intro {
   phase: IntroPhase = 'idle';
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private hasCamerasOnGo = true;
-  private reducedOnGo = false;
+  private optionsOnGo: StartOptions = { hasCameras: true, reduced: false };
 
   private readonly actions: IntroActions;
   private readonly onRunning: (running: boolean) => void;
@@ -57,30 +73,29 @@ export class Intro {
     return this.phase === 'waiting' || this.phase === 'overview' || this.phase === 'flying';
   }
 
-  start({ hasCameras, reduced, waitForGo = false }: { hasCameras: boolean; reduced: boolean; waitForGo?: boolean }): void {
+  start(options: StartOptions): void {
     this.cancel();
     this.actions.pause();
-    if (waitForGo) {
+    if (options.waitForGo) {
       this.phase = 'waiting';
       this.onRunning(true);
-      this.actions.showScene();
-      this.reducedOnGo = reduced;
-      this.hasCamerasOnGo = hasCameras;
+      if (!options.alreadyFramed) this.actions.showScene(INTRO_FRAME_MS);
+      this.optionsOnGo = options;
       return;
     }
-    this.run(hasCameras, reduced);
+    this.run(options);
   }
 
   /** Release a run started with `waitForGo`. Does nothing in any other phase. */
   go(): void {
     if (this.phase !== 'waiting') return;
-    this.run(this.hasCamerasOnGo, this.reducedOnGo);
+    this.run(this.optionsOnGo);
   }
 
-  private run(hasCameras: boolean, reduced: boolean): void {
+  private run({ hasCameras, reduced, alreadyFramed = false }: StartOptions): void {
     const wasRunning = this.running;
     if (!hasCameras) {
-      this.actions.showScene();
+      if (!alreadyFramed) this.actions.showScene(INTRO_FRAME_MS);
       this.end(wasRunning);
       return;
     }
@@ -89,14 +104,21 @@ export class Intro {
       this.end(wasRunning);
       return;
     }
+    if (alreadyFramed) {
+      if (!wasRunning) this.onRunning(true);
+      this.fly();
+      return;
+    }
     this.phase = 'overview';
     if (!wasRunning) this.onRunning(true);
-    this.actions.showScene();
-    this.timer = setTimeout(() => {
-      this.phase = 'flying';
-      this.actions.flyToCamera(INTRO_FLY_MS);
-      this.timer = setTimeout(() => this.finish(), INTRO_FLY_MS);
-    }, INTRO_HOLD_MS);
+    this.actions.showScene(INTRO_FRAME_MS);
+    this.timer = setTimeout(() => this.fly(), INTRO_HOLD_MS);
+  }
+
+  private fly(): void {
+    this.phase = 'flying';
+    this.actions.flyToCamera(INTRO_FLY_MS);
+    this.timer = setTimeout(() => this.finish(), INTRO_FLY_MS);
   }
 
   /** The end state reached without a flight. */

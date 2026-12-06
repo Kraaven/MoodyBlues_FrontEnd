@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { nearPlaneOverride, setOrbitHasCamera } from './rigState';
+import { nearPlaneOverride, publishCamera, setOrbitHasCamera } from './rigState';
 import { useStage } from './store';
 import { reducedMotion } from './support';
 import { PoseTransition, type Pose } from './transition';
@@ -118,6 +118,8 @@ export function CameraRig() {
       // Idle drift and parallax, scaled by the pose's own drift weight so they ease in and out.
       let yaw = 0;
       let lift = 0;
+      // Each spell of drifting starts from the camera's own pose, so it eases in without a swing.
+      if (base.drift <= 0.001) driftTime.current = 0;
       if (!calm && !free && base.drift > 0.001) {
         driftTime.current += delta;
         const p = pointer.current;
@@ -170,6 +172,7 @@ export function CameraRig() {
 
     const perspective = camera as THREE.PerspectiveCamera;
     const looking = handedOver && orbit ? orbit.target : lookTarget.set(base.tx, base.ty, base.tz);
+    publishCamera(camera.position, looking, base.fov);
     const distance = Math.max(camera.position.distanceTo(looking), 1e-3);
     const near = nearPlaneOverride() ?? Math.max(0.01, distance * NEAR_PER_DISTANCE);
     const far = Math.max(MIN_FAR, state.sceneRadius * 20, distance * 10);

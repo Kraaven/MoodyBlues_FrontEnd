@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useMemo, useState, type MouseEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, MoreHorizontal, Pin, PinOff, RotateCw, Share2, StickyNote, Trash2, TriangleAlert, X } from 'lucide-react';
 import { errorText } from '../../api/client';
 import { useBulkDeleteSessions, useDeleteSession, useRecompileSession, useSession, useSetPinned } from '../../api/queries';
 import type { ProjectSessionItem } from '../../api/types';
 import { ShareDialog } from '../../share/ShareDialog';
+import { isPlainClick, leaveHome } from '../../stage/handoff';
 import { Panel } from '../../shell/WorkspaceLayout';
 import { Button, IconButton } from '../../ui/Button';
 import { SessionStatusLabel, Tag, versionLabel } from '../../ui/Chip';
@@ -341,10 +342,17 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
   const setPinned = useSetPinned();
   const [sharing, setSharing] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
   const note = retentionNote(s);
   const href = `/projects/${projectId}/scenes/${encodeURIComponent(s.sceneId)}/sessions/${encodeURIComponent(s.id)}`;
   const meta = metadataLine(s.metadata);
   const handle = sessionHandle(s.id);
+  // A plain click opens the recording through the home's exit (the page fades, the camera holds); anything else is an ordinary link.
+  const open = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainClick(e)) return;
+    e.preventDefault();
+    leaveHome(() => navigate(href));
+  };
   return (
     <li className={cn(grid, 'group relative px-3 py-3 text-[14px] transition-colors duration-[140ms] focus-within:bg-ink-3/60 hover:bg-ink-3/60 md:px-[18px]', chosen && 'bg-accent/8')}>
       <input
@@ -355,7 +363,7 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
         className="relative z-10 mt-0.5 h-[18px] w-[18px] cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       />
       <div className="min-w-0">
-        <Link to={href} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset">
+        <Link to={href} onClick={open} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset">
           <span className="tabular font-mono text-[12px] text-fg-3 transition-colors group-hover:text-accent">{handle}</span>
           <SessionStatusLabel status={s.status} />
           {s.isPublic && <Tag tone="accent">Public</Tag>}

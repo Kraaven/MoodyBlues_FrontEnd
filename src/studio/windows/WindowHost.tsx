@@ -229,7 +229,7 @@ function FloatingWindow({ scope, window: w, rect, bounds, z }: { scope: string; 
 }
 
 /** The dock: a column at the right edge holding windows as tabs. */
-export function WindowDock({ scope, windows }: { scope: string; windows: WindowDef[] }) {
+export function WindowDock({ scope, windows, className }: { scope: string; windows: WindowDef[]; className?: string }) {
   const layout = useWindowLayout(scope, windows.map((w) => w.id));
   const actions = windowActions(scope);
   const drag = useRef<{ x: number; width: number } | null>(null);
@@ -243,7 +243,7 @@ export function WindowDock({ scope, windows }: { scope: string; windows: WindowD
       aria-label="Docked windows"
       aria-hidden={!open}
       style={{ width: open ? width : 0 }}
-      className={cn('relative h-full shrink-0 overflow-hidden transition-[width] duration-[320ms] ease-[var(--ease-out-soft)]', !open && 'pointer-events-none')}
+      className={cn('relative h-full shrink-0 overflow-hidden transition-[width] duration-[320ms] ease-[var(--ease-out-soft)]', !open && 'pointer-events-none', className)}
     >
       <div className="absolute inset-y-0 left-0 flex flex-col border-l border-rule-strong/60 bg-ink-1" style={{ width }}>
         <div

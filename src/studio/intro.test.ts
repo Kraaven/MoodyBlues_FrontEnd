@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Intro, introPlan, INTRO_FLY_MS, INTRO_HOLD_MS } from './intro';
+import { Intro, introPlan, INTRO_FLY_MS, INTRO_FRAME_MS, INTRO_HOLD_MS } from './intro';
 
 function setup() {
   const calls: string[] = [];
   const intro = new Intro(
     {
       pause: () => calls.push('pause'),
-      showScene: () => calls.push('scene'),
+      showScene: (ms) => calls.push(ms > 0 ? 'scene' : 'scene:cut'),
       flyToCamera: (ms) => calls.push(`fly:${ms}`),
       play: () => calls.push('play'),
     },
@@ -32,6 +32,44 @@ describe('Intro', () => {
     expect(calls.slice(-2)).toEqual(['idle', 'play']);
     expect(intro.phase).toBe('done');
     expect(intro.running).toBe(false);
+  });
+
+  it('glides to the whole scene rather than cutting', () => {
+    const shown: number[] = [];
+    const intro = new Intro({ pause: () => {}, showScene: (ms) => shown.push(ms), flyToCamera: () => {}, play: () => {} }, () => {});
+    intro.start({ hasCameras: true, reduced: false });
+    expect(shown).toEqual([INTRO_FRAME_MS]);
+  });
+
+  describe('already framed', () => {
+    it('skips the overview and flies at once, then plays', () => {
+      const { intro, calls } = setup();
+      intro.start({ hasCameras: true, reduced: false, alreadyFramed: true });
+      expect(calls).toEqual(['pause', 'running', `fly:${INTRO_FLY_MS}`]);
+      expect(intro.phase).toBe('flying');
+      vi.advanceTimersByTime(INTRO_FLY_MS);
+      expect(calls.slice(-2)).toEqual(['idle', 'play']);
+    });
+
+    it('can be skipped mid-flight, and cuts with reduced motion', () => {
+      const a = setup();
+      a.intro.start({ hasCameras: true, reduced: false, alreadyFramed: true });
+      a.intro.skip();
+      expect(a.calls.slice(-3)).toEqual(['fly:0', 'idle', 'play']);
+      const b = setup();
+      b.intro.start({ hasCameras: true, reduced: true, alreadyFramed: true });
+      expect(b.calls).toEqual(['pause', 'fly:0', 'play']);
+    });
+
+    it('does not show the scene when there are no cameras, or while waiting for go', () => {
+      const a = setup();
+      a.intro.start({ hasCameras: false, reduced: false, alreadyFramed: true });
+      expect(a.calls).toEqual(['pause', 'play']);
+      const b = setup();
+      b.intro.start({ hasCameras: true, reduced: false, alreadyFramed: true, waitForGo: true });
+      b.intro.go();
+      expect(b.calls).toEqual(['pause', 'running', `fly:${INTRO_FLY_MS}`]);
+    });
   });
 
   it('skips to the end state on input, and only once', () => {

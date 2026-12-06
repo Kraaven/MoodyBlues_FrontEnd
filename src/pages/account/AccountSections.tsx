@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download } from 'lucide-react';
@@ -23,30 +23,24 @@ import { Button } from '../../ui/Button';
 import { CodeField } from '../../ui/CodeField';
 import { ConfirmDialog, Dialog } from '../../ui/Dialog';
 import { Field, FormError } from '../../ui/Field';
+import { SettingsTile } from '../../ui/SettingsGrid';
 import { useToast } from '../../ui/Toast';
 import { cn } from '../../ui/cn';
 import { ResendCode } from '../auth/ResendCode';
 
-/** One titled block of the account page. */
-export function Card({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
-  const id = useId();
+/** Adapts the old Card props onto the shared settings tile. */
+function Card({ title, description, tone, children }: { title: string; description?: ReactNode; tone?: 'danger'; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="rounded-[var(--radius-card)] border border-rule bg-ink-1 p-5 sm:p-6">
-      <h2 id={id} className="text-[16px] font-semibold text-fg">
-        {title}
-      </h2>
-      {description && <p className="mt-1 text-[13px] text-fg-3">{description}</p>}
-      <div className="mt-5">{children}</div>
-    </section>
+    <SettingsTile title={title} lead={description} tone={tone}>
+      {children}
+    </SettingsTile>
   );
 }
 
 // ---- Account and usage -----------------------------------------------------------------------
 
-export function AccountInfo({ account }: { account: AccountResponse }) {
-  const rows = usageRows(account);
+export function ProfileCard({ account }: { account: AccountResponse }) {
   return (
-    <>
       <Card title="Account">
         <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
           <div className="min-w-0">
@@ -67,7 +61,12 @@ export function AccountInfo({ account }: { account: AccountResponse }) {
           </div>
         </dl>
       </Card>
+  );
+}
 
+export function UsageCard({ account }: { account: AccountResponse }) {
+  const rows = usageRows(account);
+  return (
       <Card title="Usage" description="What this account uses against its limits. Ask the administrator if you need more.">
         <ul aria-label="Usage against limits" className="space-y-4">
           {rows.map((r) => (
@@ -101,7 +100,6 @@ export function AccountInfo({ account }: { account: AccountResponse }) {
           ))}
         </dl>
       </Card>
-    </>
   );
 }
 
@@ -303,7 +301,7 @@ export function ExportCard() {
 export function DeleteCard({ account }: { account: AccountResponse }) {
   const [open, setOpen] = useState(false);
   return (
-    <Card title="Delete account" description="Removes your projects, scenes, recordings and files for good. Export your data first if you need it.">
+    <Card tone="danger" title="Delete account" description="Removes your projects, scenes, recordings and files for good. Export your data first if you need it.">
       {account.isAdmin ? (
         <p className="text-[14px] text-fg-2">The administrator account cannot be deleted.</p>
       ) : (

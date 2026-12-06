@@ -94,6 +94,63 @@
   }
 }
 
+/* The project home and the studio hand the stage to each other (stage/handoff.ts). */
+@keyframes handoff-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.handoff-out {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 220ms var(--ease-out-soft);
+}
+
+.handoff-in {
+  animation: handoff-in 220ms var(--ease-out-soft) both;
+}
+
+/* The studio's controls come in from their own edges as the opening flight starts, and go back faster. */
+@keyframes chrome-from-left {
+  from { opacity: 0; transform: translateX(-32px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes chrome-from-top {
+  from { opacity: 0; transform: translateY(-32px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes chrome-from-right {
+  from { opacity: 0; transform: translateX(32px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes chrome-from-bottom {
+  from { opacity: 0; transform: translateY(32px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes chrome-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+[data-chrome='held'] .chrome {
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-chrome='in'] .chrome {
+  animation: var(--chrome-from, chrome-fade) 320ms var(--ease-out-soft) var(--chrome-delay, 0ms) backwards;
+}
+
+[data-chrome='out'] .chrome {
+  animation: var(--chrome-from, chrome-fade) 150ms var(--ease-in-out-soft) reverse both;
+  pointer-events: none;
+}
+
+.chrome-left { --chrome-from: chrome-from-left; }
+.chrome-top { --chrome-from: chrome-from-top; --chrome-delay: 60ms; }
+.chrome-right { --chrome-from: chrome-from-right; --chrome-delay: 120ms; }
+.chrome-bottom { --chrome-from: chrome-from-bottom; --chrome-delay: 180ms; }
+
 @keyframes dialog-in {
   from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: none; }

@@ -1,3 +1,5 @@
+import type * as THREE from 'three';
+
 let controlsHaveCamera = false;
 
 /**
@@ -22,4 +24,22 @@ export function nearPlaneOverride(): number | null {
 
 export function setNearPlaneOverride(value: number | null): void {
   nearPlane = value;
+}
+
+/** Where the camera is looking from and at, as drawn this frame. */
+export interface LiveCamera {
+  position: [number, number, number];
+  target: [number, number, number];
+  fov: number;
+}
+
+let live: LiveCamera | null = null;
+
+/** The camera as the rig last placed it (drift and parallax included), or null before the first frame. */
+export function liveCamera(): LiveCamera | null {
+  return live;
+}
+
+export function publishCamera(position: THREE.Vector3, target: THREE.Vector3, fov: number): void {
+  live = { position: [position.x, position.y, position.z], target: [target.x, target.y, target.z], fov };
 }

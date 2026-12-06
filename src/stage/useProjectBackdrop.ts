@@ -1,15 +1,16 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { sceneFilePath } from '../api/queries';
 import type { ProjectDetail } from '../api/types';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { DEMO_POSE } from './DemoScene';
+import { justClosed, useHandoff } from './handoff';
 import { useQualityTier } from './quality';
 import { idleView, useStage, type SceneRef, type StageView } from './store';
 import { reducedMotion, webglSupported } from './support';
 import { useStageView } from './useStageView';
 
 /** Stage opacity once the backdrop is on screen: dim enough that a panel's text stays readable. */
-const BACKDROP_DIM = 0.5;
+export const BACKDROP_DIM = 0.5;
 const FADE_MS = 900;
 const BACKDROP_ID = 'backdrop';
 
@@ -41,27 +42,31 @@ function useBackdrop(source: BackdropSource): void {
   const wait = source === 'wait';
   const url = typeof source === 'object' ? source.scene.url : '';
   const hash = typeof source === 'object' ? source.scene.hash : '';
+  // Arriving from the studio, the stage is already at full opacity and eases down to the backdrop's, instead of fading from nothing.
+  const [fromStudio] = useState(justClosed);
 
   const view = useMemo<StageView>(() => {
     if (!available || wait) return idleView(BACKDROP_ID);
     // Dim 0 until the scene is built, then the effect below fades it in: while loading, nothing shows.
-    if (url) return { id: BACKDROP_ID, content: 'scene', scene: { url, hash }, dim: 0, drift, control: 'rig', backdrop: true };
-    return { id: BACKDROP_ID, content: 'demo', pose: DEMO_POSE, dim: 0, drift, control: 'rig', backdrop: true };
-  }, [available, wait, url, hash, drift]);
+    const dim = fromStudio ? BACKDROP_DIM : 0;
+    if (url) return { id: BACKDROP_ID, content: 'scene', scene: { url, hash }, dim, drift, control: 'rig', backdrop: true };
+    return { id: BACKDROP_ID, content: 'demo', pose: DEMO_POSE, dim, drift, control: 'rig', backdrop: true };
+  }, [available, wait, url, hash, drift, fromStudio]);
   useStageView(view);
 
   useEffect(() => {
     if (view.content === 'none') return;
     const apply = () => {
       const stage = useStage.getState();
-      if (stage.view.id !== BACKDROP_ID) return;
+      // While a recording opens, the stage is rising to full and the page is on its way out.
+      if (stage.view.id !== BACKDROP_ID || useHandoff.getState().leaving) return;
       const ready = stage.view.content === 'demo' || (stage.view.scene !== undefined && stage.readyScene === stage.view.scene.url);
-      const target = ready ? BACKDROP_DIM : 0;
+      const target = ready || fromStudio ? BACKDROP_DIM : 0;
       if (stage.pose.dim !== target) stage.setDim(target, FADE_MS);
     };
     apply();
     return useStage.subscribe(apply);
-  }, [view]);
+  }, [view, fromStudio]);
 }
 
 /**

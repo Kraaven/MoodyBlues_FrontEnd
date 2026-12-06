@@ -20,6 +20,7 @@ import { captureSnapshot } from '../stage/snapshotCapture';
 import { regionFill, useStage } from '../stage/store';
 import { CameraGizmos } from './CameraGizmos';
 import { gizmoDepth, listCameras } from './cameras';
+import { holdsFraming, releaseEntry, useHandoff } from '../stage/handoff';
 import { Intro, introPlan } from './intro';
 import { resolveCameraTarget } from '../share/shareSettings';
 import { useStudio } from './studioStore';
@@ -170,8 +171,8 @@ export default function StudioContent() {
   }, [focusCameraId, cameraMode, settings.cameraGizmos, redraw]);
 
   // Opening a recording (a shared link waits at the overview for the welcome card's Play): the whole scene, a beat, then a flight to where the opening camera's view starts, and play. Any
-  // input, or asking for less motion, goes straight to the end. Runs for every recording opened, even
-  // when the scene page already framed this scene, and again from the Viewpoint window.
+  // input, or asking for less motion, goes straight to the end. Runs for every recording opened, and again from the Viewpoint window.
+  // It starts once the scene and the replay are both built (the camera holds its framing until then), so its hold is never spent loading.
   useEffect(() => {
     if (!player || !root || !bounds || !playback) return;
     const { introFromStart, introGate } = useStudio.getState();
@@ -190,16 +191,22 @@ export default function StudioContent() {
           playback.setPlaying(false);
           useStudio.getState().startOnCamera(opening?.id ?? null, mode);
         },
-        showScene: () => {
+        showScene: (durationMs) => {
+          // Framed now, with the studio's panels in place: the stage framed it when the scene arrived, possibly before they were.
           const fill = regionFill(window.innerWidth, window.innerHeight, useStage.getState().inset);
           const pose = framePose(root, fov(), { direction: FRAME_DIRECTION, fill });
-          if (pose) useStage.getState().setCameraPose({ position: pose.position, target: pose.target, fov: fov() }, 0);
+          if (pose) useStage.getState().setCameraPose({ position: pose.position, target: pose.target, fov: fov() }, durationMs);
         },
         flyToCamera: (durationMs) => {
           const pose = opening ? introPose(opening.id, mode) : null;
           if (pose) useStage.getState().setCameraPose({ ...pose, fov: fov() }, durationMs);
+          // The camera is the studio's own from here, and its controls come in.
+          releaseEntry();
         },
-        play: () => playback.setPlaying(playAtEnd),
+        play: () => {
+          releaseEntry();
+          playback.setPlaying(playAtEnd);
+        },
       },
       (running) => useStudio.getState().setIntroRunning(running),
     );
@@ -207,12 +214,19 @@ export default function StudioContent() {
     surface?.addEventListener('pointerdown', skip);
     surface?.addEventListener('wheel', skip, { passive: true });
     window.addEventListener('keydown', skip);
-    intro.start({ hasCameras: opening !== null, reduced: reducedMotion(), waitForGo: gated });
+    // Opening from the project home leaves the camera where the backdrop framed this version: no overview, straight to the flight.
+    const alreadyFramed = ref !== null && holdsFraming(ref.url) && useStage.getState().framedKey === ref.url;
+    intro.start({ hasCameras: opening !== null, reduced: reducedMotion(), waitForGo: gated, alreadyFramed });
+    // Leaving for the project home takes the camera and the clock over.
+    const unsubscribeLeave = useHandoff.subscribe((state, previous) => {
+      if (state.chrome === 'out' && previous.chrome !== 'out') intro.cancel();
+    });
     const unsubscribe = useStudio.subscribe((state, previous) => {
       if (previous.introGate === 'waiting' && state.introGate === 'open') intro.go();
     });
     return () => {
       unsubscribe();
+      unsubscribeLeave();
       surface?.removeEventListener('pointerdown', skip);
       surface?.removeEventListener('wheel', skip);
       window.removeEventListener('keydown', skip);

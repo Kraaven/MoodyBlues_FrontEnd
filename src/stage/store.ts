@@ -161,8 +161,11 @@ interface StageState {
   /** Debug toggles. */
   debug: { wireframe: boolean; bounds: boolean; showHidden: boolean; fog: boolean };
   setView: (view: StageView) => void;
-  /** Move the camera to a new pose without changing anything else about the view. */
-  setCameraPose: (camera: CameraPose, durationMs?: number) => void;
+  /**
+   * Move the camera to a new pose without changing anything else about the view. `drift` says whether
+   * the idle drift applies at the new pose; it defaults to what the view asks for.
+   */
+  setCameraPose: (camera: CameraPose, durationMs?: number, drift?: boolean) => void;
   /** Fade the Stage to a new opacity without touching the camera. */
   setDim: (dim: number, durationMs?: number) => void;
   setStatus: (status: StageStatus) => void;
@@ -248,9 +251,9 @@ export const useStage = create<StageState>((set, get) => ({
       framedKey: view.content === 'demo' ? null : previous.framedKey,
     });
   },
-  setCameraPose: (camera, durationMs = 900) => {
+  setCameraPose: (camera, durationMs = 900, drift) => {
     const { pose, view, poseVersion } = get();
-    set({ pose: toPose(camera, pose.dim, view.drift ?? false), poseVersion: poseVersion + 1, durationMs });
+    set({ pose: toPose(camera, pose.dim, drift ?? view.drift ?? false), poseVersion: poseVersion + 1, durationMs });
   },
   setDim: (dim, durationMs = 900) => {
     const { pose, poseVersion } = get();

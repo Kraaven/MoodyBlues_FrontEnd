@@ -4,7 +4,8 @@ import { idleView } from '../../stage/store';
 import { useStageView } from '../../stage/useStageView';
 import { useWindowTitle } from '../../lib/useWindowTitle';
 import { ErrorState, Skeleton } from '../../ui/States';
-import { AccountInfo, DeleteCard, EmailCard, ExportCard, PasswordCard, SessionsCard } from './AccountSections';
+import { SettingsGrid } from '../../ui/SettingsGrid';
+import { DeleteCard, EmailCard, ExportCard, PasswordCard, ProfileCard, SessionsCard, UsageCard } from './AccountSections';
 
 /** /account: who you are, what you use, and the self-service actions (password, email, devices, export, delete). */
 export function AccountPage() {
@@ -14,25 +15,34 @@ export function AccountPage() {
 
   return (
     <WorkspaceLayout crumbs={[{ label: 'Account' }]}>
-      <PageBody width="narrow">
+      <PageBody>
         <PageHeader title="Account" meta="Your sign-in, usage and data." />
-        <div className="mt-8 space-y-5">
+        <div className="mt-8">
           {account.isPending ? (
-            <>
-              <Skeleton className="h-40" />
+            <div className="grid gap-6 lg:grid-cols-2">
               <Skeleton className="h-64" />
-            </>
+              <Skeleton className="h-64" />
+            </div>
           ) : account.isError ? (
             <ErrorState error={account.error} title="Your account did not load" onRetry={() => void account.refetch()} />
           ) : (
-            <>
-              <AccountInfo account={account.data} />
-              <PasswordCard />
-              <EmailCard account={account.data} />
-              <SessionsCard />
-              <ExportCard />
-              <DeleteCard account={account.data} />
-            </>
+            <SettingsGrid
+              left={
+                <>
+                  <ProfileCard account={account.data} />
+                  <UsageCard account={account.data} />
+                </>
+              }
+              right={
+                <>
+                  <PasswordCard />
+                  <EmailCard account={account.data} />
+                  <SessionsCard />
+                  <ExportCard />
+                </>
+              }
+              danger={<DeleteCard account={account.data} />}
+            />
           )}
         </div>
       </PageBody>
