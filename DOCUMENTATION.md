@@ -213,7 +213,7 @@ lobby's "recent activity" is bounded to 13 requests (the four newest projects, e
 recently updated scene; `pages/useRecentActivity.ts`).
 
 **Unity connection** (`src/shell/ConnectionDialog.tsx`). Every project has two keys, each shown
-masked as a connection string (`https://mbr_Q7xZ2a...@moodyblues.kraaven.net`) with a button that
+masked as a connection string (`https://mbr_Q7xZ2a...@moodyblues-api.kraaven.net`) with a button that
 copies it in full and a **Rotate** (a destructive confirm saying what stops working):
 
 - **Record key** (`mbr_`, `recordConnectionString`): goes in *MoodyBlues > Settings*, ships inside
@@ -510,7 +510,7 @@ It needs the real backend (backend README, "Running locally without Docker").
 Deploying (Vercel or any static host): set `VITE_API_BASE_URL` before building, since Vite bakes
 it in. Add the deployed origin to the backend's `MOODYBLUES_CORS_ORIGIN`. `vercel.json` rewrites
 all routes to `index.html` and sets the security headers. Its Content-Security-Policy names the
-API origin in `connect-src` (`https://moodyblues.kraaven.net`); **change it there if the API
+API origin in `connect-src` (`https://moodyblues-api.kraaven.net`); **change it there if the API
 moves**, or every request is blocked. The policy allows `'wasm-unsafe-eval'` and `blob:` workers for the Basis decoder, and
 `blob:` fetches for GLB textures. It also needs `'unsafe-eval'`: the Basis transcoder (an Emscripten
 build; its embind layer calls `newFunc(Function, args)` in `craftInvokerFunction`, and three's
