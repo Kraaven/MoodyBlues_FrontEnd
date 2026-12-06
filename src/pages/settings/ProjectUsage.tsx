@@ -1,9 +1,9 @@
-import { useSetRecordingPaused } from '../api/queries';
-import { errorText } from '../api/client';
-import type { ProjectDetail } from '../api/types';
-import { Button } from '../ui/Button';
-import { useToast } from '../ui/Toast';
-import { formatBytes, formatUsage } from '../lib/format';
+import { useSetRecordingPaused } from '../../api/queries';
+import { errorText } from '../../api/client';
+import type { ProjectDetail } from '../../api/types';
+import { Button } from '../../ui/Button';
+import { useToast } from '../../ui/Toast';
+import { formatBytes, formatUsage } from '../../lib/format';
 
 /** Recording on/off for the project, and how much of each quota it has used. Quotas are per account (storage shows this project's share of it). A limit of 0 is "no limit". */
 export function ProjectUsage({ project }: { project: ProjectDetail }) {
@@ -20,18 +20,18 @@ export function ProjectUsage({ project }: { project: ProjectDetail }) {
     ['Account storage', formatUsage(usage.storageUsedBytes, usage.storageLimitBytes, formatBytes)],
     ['This project', `${formatBytes(usage.projectStorageUsedBytes)}${usage.storageUsedBytes > 0 ? ` · ${Math.round((usage.projectStorageUsedBytes / usage.storageUsedBytes) * 100)}% of the account` : ''}`],
     ['Projects', formatUsage(usage.projects, usage.projectsLimit)],
-    ['Sessions, last 24 h', formatUsage(usage.sessionsToday, usage.sessionsPerDayLimit)],
+    ['Recordings, last 24 h', formatUsage(usage.sessionsToday, usage.sessionsPerDayLimit)],
     ['Recorded, last 24 h', formatUsage(usage.recordedBytesToday, usage.recordedBytesPerDayLimit, formatBytes)],
-    ['Live sessions', formatUsage(usage.recordingSessions, usage.concurrentSessionsLimit)],
+    ['Live recordings', formatUsage(usage.recordingSessions, usage.concurrentSessionsLimit)],
   ];
 
   return (
-    <section aria-label="Recording and usage" className="mt-8 rounded-[var(--radius-card)] border border-rule bg-ink-1 p-4 sm:p-5">
+    <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-[15px] text-fg">{recordingPaused ? 'Recording is paused' : 'Recording is on'}</p>
           <p className="mt-0.5 text-[13px] text-fg-3">
-            {recordingPaused ? 'New sessions are refused until you resume.' : 'Pause to refuse new sessions from this project.'}
+            {recordingPaused ? 'New recordings are refused until you resume.' : 'Pause to refuse new recordings from this project.'}
           </p>
         </div>
         <Button variant="secondary" size="sm" loading={setPaused.isPending} onClick={toggle}>
@@ -46,6 +46,6 @@ export function ProjectUsage({ project }: { project: ProjectDetail }) {
           </div>
         ))}
       </dl>
-    </section>
+    </div>
   );
 }

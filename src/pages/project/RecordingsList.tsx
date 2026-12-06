@@ -1,35 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, StickyNote, Trash2, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, MoreHorizontal, Pin, PinOff, RotateCw, Share2, StickyNote, Trash2, TriangleAlert, X } from 'lucide-react';
 import { errorText } from '../../api/client';
-import { hasLiveSessions, useBulkDeleteSessions, useProject, useProjectSessions } from '../../api/queries';
+import { useBulkDeleteSessions, useDeleteSession, useRecompileSession, useSession, useSetPinned } from '../../api/queries';
 import type { ProjectSessionItem } from '../../api/types';
-import { usePrefetchFocus } from '../../prefetch/usePrefetchFocus';
-import { PageBody, PageHeader, WorkspaceLayout } from '../../shell/WorkspaceLayout';
-import { ProjectTabs } from '../../shell/ProjectTabs';
-import { idleView } from '../../stage/store';
-import { useStageView } from '../../stage/useStageView';
+import { ShareDialog } from '../../share/ShareDialog';
+import { Panel } from '../../shell/WorkspaceLayout';
 import { Button, IconButton } from '../../ui/Button';
 import { SessionStatusLabel, Tag, versionLabel } from '../../ui/Chip';
 import { ConfirmDialog } from '../../ui/Dialog';
+import { Menu } from '../../ui/Menu';
 import { SelectField } from '../../ui/SelectField';
 import { SessionLabel, TagChips } from '../../ui/SessionMeta';
-import { EmptyState, ErrorState, Skeleton } from '../../ui/States';
+import { EmptyState, ErrorState } from '../../ui/States';
 import { Tooltip } from '../../ui/Tooltip';
 import { useToast } from '../../ui/Toast';
 import { cn } from '../../ui/cn';
 import { formatBytes, formatCaptured, formatCount, formatDateTime, formatDuration, plural, sessionHandle } from '../../lib/format';
+import { retentionNote } from '../../lib/retention';
 import { metadataLine } from '../../lib/sessionMeta';
-import { useWindowTitle } from '../../lib/useWindowTitle';
 import { busyCount, describeBulkDelete, type BulkDeleteOutcome } from './bulkDelete';
 import { DebouncedField } from './DebouncedField';
 import {
-  DEFAULT_FILTER,
-  filterToParams,
   isFiltered,
   naturalDir,
   PAGE_SIZE,
-  parseFilter,
   RECORDING_SORTS,
   RECORDING_STATUSES,
   sortBy,
@@ -50,100 +45,9 @@ const SORT_LABEL: Record<RecordingSort, string> = {
 
 const STATUS_LABEL: Record<string, string> = { Compiling: 'Building', WaitingForScene: 'Waiting for scene' };
 
-const grid = 'grid grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3 md:grid-cols-[28px_minmax(240px,1.7fr)_minmax(110px,1fr)_minmax(110px,0.9fr)_84px_70px_128px] md:items-center md:gap-x-5';
+const grid = 'grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-x-3 md:grid-cols-[28px_minmax(240px,1.7fr)_minmax(110px,1fr)_minmax(110px,0.9fr)_84px_70px_128px_36px] md:items-center md:gap-x-5';
 
-/**
- * Every recording of a project, across its scenes: filter, sort, page, and delete several at once.
- * What is filtered lives in the URL (`?status=Failed&tag=smoke&page=2`), so a view can be linked and
- * survives a reload. While any recording is live the list refreshes itself.
- */
-export function RecordingsPage() {
-  const { projectId } = useParams<{ projectId: string }>();
-  const [params, setParams] = useSearchParams();
-  const filter = useMemo(() => parseFilter(params), [params]);
-  const project = useProject(projectId);
-  usePrefetchFocus(projectId);
-  const list = useProjectSessions(projectId, filter);
-  useWindowTitle(project.data ? `Recordings · ${project.data.name}` : 'Recordings');
-  useStageView(idleView('recordings'));
-
-  const update = useCallback(
-    (patch: Partial<RecordingsFilter>) => {
-      const next = { ...filter, ...patch, page: patch.page ?? 0 };
-      setParams(filterToParams(next), { replace: patch.page === undefined });
-    },
-    [filter, setParams],
-  );
-  const clear = () => setParams(filterToParams({ ...DEFAULT_FILTER, sort: filter.sort, dir: filter.dir }), { replace: true });
-
-  const data = list.data;
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
-  // A shared link or a delete can leave the page past the end: step back to the last one.
-  useEffect(() => {
-    if (data && !list.isPlaceholderData && data.items.length === 0 && data.total > 0 && filter.page > pages - 1) update({ page: pages - 1 });
-  }, [data, list.isPlaceholderData, filter.page, pages, update]);
-
-  const scenes = useMemo(() => [...(project.data?.scenes ?? [])].sort((a, b) => (a.displayName ?? a.unityName ?? a.sceneId).localeCompare(b.displayName ?? b.unityName ?? b.sceneId)), [project.data]);
-  const crumbs = [
-    { label: 'Projects', to: '/projects' },
-    { label: project.data?.name ?? 'Project', to: `/projects/${projectId}`, switcher: true },
-    { label: 'Recordings' },
-  ];
-
-  return (
-    <WorkspaceLayout crumbs={crumbs}>
-      <PageBody>
-        {project.isError ? (
-          <ErrorState error={project.error} title="This project did not load" onRetry={() => project.refetch()} />
-        ) : !project.data ? (
-          <div className="space-y-6">
-            <Skeleton className="h-10 w-72" />
-            <Skeleton className="h-64" />
-          </div>
-        ) : (
-          <>
-            <PageHeader title={project.data.name} meta={data ? plural(data.total, 'recording') + (isFiltered(filter) ? ' match' : '') : undefined} />
-            <ProjectTabs projectId={project.data.id} className="mt-6" />
-
-            <Filters
-              filter={filter}
-              update={update}
-              clear={clear}
-              scenes={scenes.map((s) => ({ value: s.sceneId, label: s.displayName ?? s.unityName ?? s.sceneId }))}
-            />
-
-            <div className="mt-6">
-              {list.isError && !data ? (
-                <ErrorState error={list.error} title="Recordings did not load" onRetry={() => list.refetch()} />
-              ) : !data ? (
-                <div className="space-y-2" aria-busy="true" aria-label="Loading recordings">
-                  {[0, 1, 2, 3, 4].map((i) => (
-                    <Skeleton key={i} className="h-16" />
-                  ))}
-                </div>
-              ) : (
-                <Results
-                  projectId={project.data.id}
-                  filter={filter}
-                  items={data.items}
-                  total={data.total}
-                  pages={pages}
-                  stale={list.isPlaceholderData}
-                  refreshError={list.isError ? errorText(list.error) : null}
-                  live={hasLiveSessions(data.items)}
-                  update={update}
-                  clear={clear}
-                />
-              )}
-            </div>
-          </>
-        )}
-      </PageBody>
-    </WorkspaceLayout>
-  );
-}
-
-function Filters({
+export function Filters({
   filter,
   update,
   clear,
@@ -155,7 +59,7 @@ function Filters({
   scenes: { value: string; label: string }[];
 }) {
   return (
-    <form role="search" aria-label="Filter recordings" onSubmit={(e) => e.preventDefault()} className="mt-6 space-y-4">
+    <form role="search" aria-label="Filter recordings" onSubmit={(e) => e.preventDefault()} className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <DebouncedField
           className="col-span-2 md:col-span-2"
@@ -235,7 +139,7 @@ function Filters({
   );
 }
 
-function Results({
+export function Results({
   projectId,
   filter,
   items,
@@ -313,7 +217,7 @@ function Results({
         Nothing in this project fits these filters. Widen the dates or durations, or remove a filter.
       </EmptyState>
     ) : (
-      <EmptyState title="No recordings yet">Press Play in Unity with recording on, and the session appears here. The checklist on the Scenes tab shows what is left to set up.</EmptyState>
+      <EmptyState title="No recordings yet">Press Play in Unity with recording on, and the recording appears here.</EmptyState>
     );
   }
 
@@ -376,11 +280,13 @@ function Results({
         )}
       </div>
 
-      <ul aria-label="Recordings" className="divide-y divide-rule overflow-hidden rounded-[var(--radius-card)] border border-rule bg-ink-1">
+      <Panel className="overflow-hidden">
+      <ul aria-label="Recordings" className="divide-y divide-rule">
         {items.map((s) => (
           <Row key={s.id} item={s} projectId={projectId} chosen={selected.has(s.id)} onToggle={() => toggle(s.id)} onTag={(tag) => update({ tag })} />
         ))}
       </ul>
+      </Panel>
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-[12px] text-fg-3">
         <span role="status" className="tabular">
@@ -429,6 +335,13 @@ function Results({
 }
 
 function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSessionItem; projectId: string; chosen: boolean; onToggle: () => void; onTag: (tag: string) => void }) {
+  const notify = useToast();
+  const recompile = useRecompileSession();
+  const remove = useDeleteSession();
+  const setPinned = useSetPinned();
+  const [sharing, setSharing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const note = retentionNote(s);
   const href = `/projects/${projectId}/scenes/${encodeURIComponent(s.sceneId)}/sessions/${encodeURIComponent(s.id)}`;
   const meta = metadataLine(s.metadata);
   const handle = sessionHandle(s.id);
@@ -447,6 +360,7 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
           <SessionStatusLabel status={s.status} />
           {s.isPublic && <Tag tone="accent">Public</Tag>}
           {s.pinned && <Tag>Kept</Tag>}
+          {note?.kind === 'deletes' && <span className={cn('text-[12px]', note.soon ? 'text-caution' : 'text-fg-3')}>{note.text}</span>}
           {s.noteCount > 0 && (
             <span className="inline-flex items-center gap-1 text-[12px] text-fg-2" title={plural(s.noteCount, 'note')}>
               <StickyNote aria-hidden="true" className="h-3.5 w-3.5 text-accent" />
@@ -508,6 +422,69 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
       <Tooltip content={formatDateTime(s.createdAtUtc)}>
         <span className="relative z-10 hidden w-fit text-fg-2 md:block">{formatCaptured(s.createdAtUtc)}</span>
       </Tooltip>
+      <div className="relative z-10 flex items-center justify-end">
+        <Menu
+          trigger={
+            <IconButton label={`Actions for recording ${handle}`} size="sm" tooltip={false} className="opacity-60 group-hover:opacity-100">
+              <MoreHorizontal className="h-4 w-4" />
+            </IconButton>
+          }
+          items={[
+            { label: 'Share…', icon: Share2, onSelect: () => setSharing(true) },
+            {
+              label: s.pinned ? 'Stop keeping' : 'Keep this recording',
+              icon: s.pinned ? PinOff : Pin,
+              onSelect: () =>
+                setPinned.mutate(
+                  { sessionId: s.id, pinned: !s.pinned },
+                  { onSuccess: (pin) => notify(pin.pinned ? 'Kept. This recording is not deleted automatically.' : 'No longer kept.'), onError: (err) => notify(errorText(err), 'error') },
+                ),
+            },
+            // Only a build that failed can be rebuilt; a good replay is never rebuilt from here.
+            ...(s.status === 'Failed'
+              ? [
+                  {
+                    label: 'Rebuild replay',
+                    icon: RotateCw,
+                    onSelect: () => recompile.mutate(s.id, { onSuccess: () => notify('Rebuilding the replay.'), onError: (err) => notify(errorText(err), 'error') }),
+                  },
+                ]
+              : []),
+            { label: 'Delete recording', icon: Trash2, danger: true, separated: true, onSelect: () => setDeleting(true) },
+          ]}
+        />
+      </div>
+      {sharing && <ShareFromRow id={s.id} onClose={() => setSharing(false)} />}
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title="Delete this recording?"
+        confirmLabel="Delete recording"
+        disabledReason={s.status === 'Recording' || s.status === 'Compiling' ? 'This recording is still being made or built. Wait for it to finish.' : null}
+        body={
+          <p>
+            The recording from <span className="text-fg">{formatDateTime(s.createdAtUtc)}</span>
+            {s.durationSeconds > 0 && <> ({formatDuration(s.durationSeconds)})</>} and its {formatBytes(s.replaySizeBytes + s.rawLogSizeBytes)} of data are deleted for good.
+          </p>
+        }
+        onConfirm={async () => {
+          await remove.mutateAsync(s.id);
+          notify('Recording deleted.');
+        }}
+      />
     </li>
   );
+}
+
+/** A list row does not carry its share link, so the dialog opens once the recording's own detail has arrived. */
+function ShareFromRow({ id, onClose }: { id: string; onClose: () => void }) {
+  const detail = useSession(id);
+  const notify = useToast();
+  useEffect(() => {
+    if (detail.isError) {
+      notify(errorText(detail.error), 'error');
+      onClose();
+    }
+  }, [detail.isError, detail.error, notify, onClose]);
+  return detail.data ? <ShareDialog target={detail.data} onClose={onClose} /> : null;
 }

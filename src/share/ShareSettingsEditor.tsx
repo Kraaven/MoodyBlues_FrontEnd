@@ -17,7 +17,7 @@ interface CameraChoice {
 
 const PANEL_TITLES: Record<PanelId, string> = {
   logs: 'Logs',
-  details: 'Session details',
+  details: 'Recording details',
   hierarchy: 'Hierarchy',
   inspector: 'Inspector',
   materials: 'Materials',
@@ -128,7 +128,7 @@ export function ShareSettingsEditor({ value, onChange, cameras, template = false
       </Section>
 
       <Section title="Display">
-        <Row label="Look" hint="Game uses the scene's own sky, light and fog when the export has them." lock={lock(display.look, (l) => edit((d) => (d.display.look.locked = l)))}>
+        <Row label="Look" hint="Game uses the scene's own sky, light and fog when the scene version has them." lock={lock(display.look, (l) => edit((d) => (d.display.look.locked = l)))}>
           <Segmented
             label="Look"
             value={display.look.value}

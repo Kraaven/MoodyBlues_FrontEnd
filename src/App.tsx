@@ -13,9 +13,9 @@ import { LandingPage } from './pages/LandingPage';
 import { LobbyPage } from './pages/LobbyPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { NewProjectPage } from './pages/NewProjectPage';
-import { ProjectPage } from './pages/ProjectPage';
-import { RecordingsPage } from './pages/recordings/RecordingsPage';
-import { ScenePage } from './pages/scene/ScenePage';
+import { ProjectHome } from './pages/project/ProjectHome';
+import { ProjectSettingsPage } from './pages/settings/ProjectSettingsPage';
+import { SetupPage } from './pages/setup/SetupPage';
 import { StagePreloader } from './stage/StagePreloader';
 import { PrefetchHost } from './prefetch/PrefetchHost';
 import { Mark } from './ui/Logo';
@@ -64,9 +64,9 @@ export default function App() {
             <Route path="/projects" element={<LobbyPage />} />
             <Route path="/account" element={<AccountPage />} />
             <Route path="/projects/new" element={<NewProjectPage />} />
-            <Route path="/projects/:projectId" element={<ProjectPage />} />
-            <Route path="/projects/:projectId/recordings" element={<RecordingsPage />} />
-            <Route path="/projects/:projectId/scenes/:sceneId" element={<ScenePage />} />
+            <Route path="/projects/:projectId" element={<ProjectHome />} />
+            <Route path="/projects/:projectId/settings" element={<ProjectSettingsPage />} />
+            <Route path="/projects/:projectId/setup" element={<SetupPage />} />
             <Route path="/projects/:projectId/scenes/:sceneId/view" element={<StudioPage />} />
             <Route path="/projects/:projectId/scenes/:sceneId/sessions/:sessionId" element={<StudioPage />} />
 

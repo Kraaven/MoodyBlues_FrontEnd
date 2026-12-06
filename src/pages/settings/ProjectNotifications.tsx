@@ -1,9 +1,9 @@
-import { useNotificationSettings, useSetNotificationSettings } from '../api/queries';
-import { errorText } from '../api/client';
-import type { NotifyOnReplay } from '../api/types';
-import { SegmentTabs } from '../ui/Tabs';
-import { Skeleton } from '../ui/States';
-import { useToast } from '../ui/Toast';
+import { useNotificationSettings, useSetNotificationSettings } from '../../api/queries';
+import { errorText } from '../../api/client';
+import type { NotifyOnReplay } from '../../api/types';
+import { SegmentTabs } from '../../ui/Tabs';
+import { Skeleton } from '../../ui/States';
+import { useToast } from '../../ui/Toast';
 
 const CHOICES: { id: NotifyOnReplay; label: string; hint: string }[] = [
   { id: 'off', label: 'Off', hint: 'No emails about this project.' },
@@ -20,7 +20,7 @@ export function ProjectNotifications({ projectId }: { projectId: string }) {
   const hint = CHOICES.find((c) => c.id === value)?.hint;
 
   return (
-    <section aria-label="Notifications" className="mt-4 rounded-[var(--radius-card)] border border-rule bg-ink-1 p-4 sm:p-5">
+    <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p id="notify-label" className="text-[15px] text-fg">
@@ -41,6 +41,6 @@ export function ProjectNotifications({ projectId }: { projectId: string }) {
           </div>
         )}
       </div>
-    </section>
+    </div>
   );
 }

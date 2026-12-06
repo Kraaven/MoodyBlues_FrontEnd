@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { useSetShareDefaults } from '../api/queries';
 import { errorText } from '../api/client';
 import type { ProjectDetail } from '../api/types';
-import { Button } from '../ui/Button';
-import { Dialog } from '../ui/Dialog';
 import { useToast } from '../ui/Toast';
 import { parseShareSettings, toTemplate, type ShareSettings } from './shareSettings';
 import { SaveStatus } from './SaveStatus';
@@ -12,9 +10,9 @@ import { useAutosave } from './useAutosave';
 
 /**
  * Edits a project's share defaults: the viewer settings a recording's link starts with when it is
- * first made public. Changes save by themselves. Mount it while it is open.
+ * first made public. Changes save by themselves.
  */
-export function ShareDefaultsDialog({ project, onClose }: { project: ProjectDetail; onClose: () => void }) {
+export function ShareDefaultsEditor({ project }: { project: ProjectDetail }) {
   const notify = useToast();
   const [settings, setSettings] = useState<ShareSettings>(() => parseShareSettings(project.shareDefaults));
   const save = useSetShareDefaults(project.id);
@@ -24,22 +22,8 @@ export function ShareDefaultsDialog({ project, onClose }: { project: ProjectDeta
   );
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title="Share defaults"
-      context={project.name}
-      description="New share links start with these settings. Links that are already shared keep their own."
-      width="md"
-      footer={
-        <>
-          <SaveStatus state={autosave.state} className="mr-auto self-center" />
-          <Button variant="ghost" onClick={onClose}>
-            Done
-          </Button>
-        </>
-      }
-    >
+    <div className="space-y-4">
+      <SaveStatus state={autosave.state} />
       <ShareSettingsEditor
         value={settings}
         template
@@ -49,6 +33,6 @@ export function ShareDefaultsDialog({ project, onClose }: { project: ProjectDeta
           autosave.schedule(next);
         }}
       />
-    </Dialog>
+    </div>
   );
 }

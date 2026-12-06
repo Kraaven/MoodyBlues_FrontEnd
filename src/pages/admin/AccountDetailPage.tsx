@@ -26,7 +26,7 @@ function UsageBars({ detail }: { detail: AdminUserDetail }) {
     { label: 'Storage', used: usage.storageBytes, kind: 'bytes', limit: limits.storageBytes.effective },
     { label: 'Projects', used: usage.projects, kind: 'count', limit: limits.maxProjects.effective },
     { label: 'Recordings in progress', used: usage.recordingNow, kind: 'count', limit: limits.maxConcurrentRecordings.effective },
-    { label: 'Sessions, last 24 h', used: usage.sessionsLast24h, kind: 'count', limit: limits.maxSessionsPerDay.effective },
+    { label: 'Recordings, last 24 h', used: usage.sessionsLast24h, kind: 'count', limit: limits.maxSessionsPerDay.effective },
     { label: 'Recorded data, last 24 h', used: usage.recordedBytesLast24h, kind: 'bytes', limit: limits.maxRecordedBytesPerDay.effective },
   ];
   const show = (n: number, kind: LimitKind) => (kind === 'bytes' ? formatBytes(n) : formatCount(n));
@@ -166,7 +166,7 @@ function AccountActions({ detail }: { detail: AdminUserDetail }) {
         </div>
       )}
       <div className="mt-5 border-t border-rule pt-4">
-        <p className="mb-3 text-[13px] text-fg-3">Deleting removes the account with all its projects, scenes, sessions and files. This cannot be undone.</p>
+        <p className="mb-3 text-[13px] text-fg-3">Deleting removes the account with all its projects, scenes, recordings and files. This cannot be undone.</p>
         <Button variant="danger" disabled={isAdmin} onClick={() => setDeleting(true)}>
           Delete account
         </Button>
@@ -183,7 +183,7 @@ function AccountActions({ detail }: { detail: AdminUserDetail }) {
         body={
           <>
             <p>
-              <span className="text-fg">{user.email}</span> has {formatCount(detail.usage.projects)} projects, {formatCount(detail.usage.sessions)} sessions and {formatBytes(detail.usage.storageBytes)} of data. All of it is
+              <span className="text-fg">{user.email}</span> has {formatCount(detail.usage.projects)} projects, {formatCount(detail.usage.sessions)} recordings and {formatBytes(detail.usage.storageBytes)} of data. All of it is
               deleted for good.
             </p>
             <p>Enter your own password to continue.</p>
@@ -191,7 +191,7 @@ function AccountActions({ detail }: { detail: AdminUserDetail }) {
         }
         onConfirm={async (password) => {
           const result = await remove.mutateAsync(password);
-          notify(`Deleted ${user.email}: ${formatCount(result.sessions)} sessions, ${formatBytes(result.bytes)} freed.`);
+          notify(`Deleted ${user.email}: ${formatCount(result.sessions)} recordings, ${formatBytes(result.bytes)} freed.`);
           navigate('/admin/accounts', { replace: true });
         }}
       />
@@ -221,7 +221,7 @@ function Body({ detail }: { detail: AdminUserDetail }) {
           <Stat label="Projects" value={formatCount(usage.projects)} />
           <Stat label="Scenes" value={formatCount(usage.scenes)} />
           <Stat label="Uploads" value={formatCount(usage.uploads)} />
-          <Stat label="Sessions" value={formatCount(usage.sessions)} />
+          <Stat label="Recordings" value={formatCount(usage.sessions)} />
         </dl>
       </Panel>
 
@@ -242,7 +242,7 @@ function Body({ detail }: { detail: AdminUserDetail }) {
                 <th className={th}>Project</th>
                 <th className={`${th} text-right`}>Scenes</th>
                 <th className={`${th} text-right`}>Uploads</th>
-                <th className={`${th} text-right`}>Sessions</th>
+                <th className={`${th} text-right`}>Recordings</th>
                 <th className={`${th} text-right`}>Storage</th>
                 <th className={th}>Recording</th>
               </tr>

@@ -8,7 +8,7 @@ import type { PendingVerificationResponse } from '../../api/types';
 import { Button } from '../../ui/Button';
 import { CodeField } from '../../ui/CodeField';
 import { Field, FormError } from '../../ui/Field';
-import { AuthLayout } from './AuthLayout';
+import { SignedOutLayout } from './SignedOutLayout';
 import { ResendCode } from './ResendCode';
 import { useSubmit } from './useSubmit';
 
@@ -46,7 +46,7 @@ export function ForgotPasswordPage() {
 
   if (pending) {
     return (
-      <AuthLayout title="Reset password">
+      <SignedOutLayout title="Reset password">
         <h1 className="display text-[34px] leading-10 text-fg">Check your email</h1>
         <p className="mt-2 text-[15px] text-fg-2">
           If <span className="break-all text-fg">{pending.email}</span> has an account, we sent it a 8-digit code.
@@ -84,12 +84,12 @@ export function ForgotPasswordPage() {
             Use a different email
           </button>
         </div>
-      </AuthLayout>
+      </SignedOutLayout>
     );
   }
 
   return (
-    <AuthLayout title="Reset password">
+    <SignedOutLayout title="Reset password">
       <h1 className="display text-[34px] leading-10 text-fg">Reset your password</h1>
       <p className="mt-2 text-[15px] text-fg-2">Enter your email and we will send you a code.</p>
 
@@ -115,6 +115,6 @@ export function ForgotPasswordPage() {
           Back to sign in
         </Link>
       </p>
-    </AuthLayout>
+    </SignedOutLayout>
   );
 }

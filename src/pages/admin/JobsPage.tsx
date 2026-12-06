@@ -28,19 +28,19 @@ export function JobsPage() {
           <Stat label="Waiting for scene" value={queue.waitingForScene} />
           <Stat label="Scenes pending" value={queue.scenesPending} />
           <Stat label="Scenes processing" value={queue.scenesProcessing} />
-          <Stat label="Failed sessions" value={formatCount(queue.failedSessions)} tone={queue.failedSessions > 0 ? 'bad' : undefined} />
+          <Stat label="Failed recordings" value={formatCount(queue.failedSessions)} tone={queue.failedSessions > 0 ? 'bad' : undefined} />
           <Stat label="Failed scenes" value={formatCount(queue.scenesFailed)} tone={queue.scenesFailed > 0 ? 'bad' : undefined} />
         </dl>
       </Panel>
 
-      <Panel title="Failed sessions" aside={failedSessions.length === 100 ? 'First 100' : undefined}>
+      <Panel title="Failed recordings" aside={failedSessions.length === 100 ? 'First 100' : undefined}>
         {failedSessions.length === 0 ? (
-          <EmptyState title="No failed sessions">Every recording has compiled.</EmptyState>
+          <EmptyState title="No failed recordings">Every recording has compiled.</EmptyState>
         ) : (
-          <TableWrap label="Failed sessions">
+          <TableWrap label="Failed recordings">
             <thead>
               <tr>
-                <th className={th}>Session</th>
+                <th className={th}>Recording</th>
                 <th className={th}>Project</th>
                 <th className={th}>Owner</th>
                 <th className={th}>Created</th>

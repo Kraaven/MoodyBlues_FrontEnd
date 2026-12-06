@@ -10,16 +10,18 @@ import { PALETTE } from '../viewer/core/palette';
 import { FrameCap, ShadowScheduler } from './pacing';
 import { useQualityTier } from './quality';
 import { StudioLights } from './SceneLights';
+import { useStage } from './store';
 import { reducedMotion } from './support';
+import { announceDemoTime, demoClock, registerDemoPlacer, useDemoPlayback } from './demoPlayback';
 
 /**
  * The sign-in screen's stage: a small concrete courtyard built from boxes, with one player capsule
  * walking a loop and leaving an amber trace of where it has been. It is what the product does, shown
  * before there is any data to show. Nothing is downloaded; it is a few dozen boxes.
  *
- * The page's decorative timeline reads `demoClock`, so the playhead under the scene moves with it.
+ * The landing page's timeline reads and seeks `demoClock` (see demoPlayback.ts), so the playhead under
+ * the scene moves with it, and the capsule follows the playhead when it is dragged.
  */
-const demoClock = { time: 42.36, duration: 154.8 };
 
 type Box = [w: number, h: number, d: number, x: number, y: number, z: number];
 
@@ -132,7 +134,12 @@ export function DemoScene() {
 
   const capsule = useRef<THREE.Mesh>(null);
   const trail = useRef<Line2>(null);
-  const calm = reducedMotion();
+  // A backdrop holds still: the camera's drift is its only motion.
+  const still = useStage((s) => Boolean(s.view.backdrop));
+  const playing = useDemoPlayback((s) => s.playing);
+  const controlled = useDemoPlayback((s) => s.controlled);
+  // With a timeline on screen, play works even for someone who asked for less motion (it starts paused there).
+  const calm = still || (reducedMotion() && !controlled) || !playing;
   const trailPoints = useMemo(() => Array.from({ length: TRAIL_POINTS }, () => new THREE.Vector3(1.5, 1.02, 7.5)), []);
   const colors = useMemo(() => {
     const accent = new THREE.Color(PALETTE.accent);
@@ -157,12 +164,23 @@ export function DemoScene() {
   const invalidate = useThree((s) => s.invalidate);
   const gl = useThree((s) => s.gl);
 
-  useEffect(() => {
+  // Puts everything where the clock says and redraws: the first frame, a seek while paused, and the frame after pressing play.
+  const replace = () => {
     place(demoClock.time);
     gl.shadowMap.needsUpdate = true;
     invalidate();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  };
+  const replaceRef = useRef(replace);
+  replaceRef.current = replace;
+  useEffect(() => {
+    registerDemoPlacer(() => replaceRef.current());
+    replaceRef.current();
+    return () => registerDemoPlacer(null);
   }, []);
+  // Play, pause and the first frame of a page that mounted paused: the loop only runs while something asks for a frame.
+  useEffect(() => {
+    invalidate();
+  }, [calm, invalidate]);
 
   const tier = useQualityTier();
   const spec = TIERS[tier];
@@ -185,6 +203,7 @@ export function DemoScene() {
     }
     demoClock.time = (demoClock.time + Math.min(delta, 0.1)) % demoClock.duration;
     place(demoClock.time);
+    announceDemoTime();
     pace.shadows.request();
     if (pace.shadows.take(now)) gl.shadowMap.needsUpdate = true;
     pace.frames.request(now, () => next(), requestAnimationFrame);

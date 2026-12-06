@@ -10,8 +10,7 @@ import { useToast } from '../../ui/Toast';
 import { formatBytes, formatCaptured, formatCount, plural, safeFilename, sceneTitle } from '../../lib/format';
 
 /**
- * Every export of a scene, with its size, and the means to clean up the old ones. Reading the
- * recordings of a version happens on the scene page (the version picker); this is housekeeping.
+ * Every export of a scene, with its size, and the means to clean up the old ones. This is housekeeping.
  */
 export function VersionsDialog({
   open,
@@ -48,7 +47,7 @@ export function VersionsDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange} title="Scene versions" context={name} description="Each export keeps its own geometry, assets and recordings." width="lg">
+      <Dialog open={open} onOpenChange={onOpenChange} title="Scene versions" context={name} description="Each upload keeps its own geometry, assets and recordings." width="lg">
         <ul className="divide-y divide-rule rounded-[var(--radius-card)] border border-rule">
           {versions.map((v) => (
             <li key={v.version} className="flex items-center gap-4 px-4 py-3">
@@ -79,7 +78,7 @@ export function VersionsDialog({
         {scene.archived.length > 0 && (
           <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
             <p className="text-[13px] text-fg-3">
-              Archive: {plural(scene.archived.length, 'version')} · {plural(archivedSessions, 'session')} · {formatBytes(archivedBytes)}
+              Archive: {plural(scene.archived.length, 'version')} · {plural(archivedSessions, 'recording')} · {formatBytes(archivedBytes)}
             </p>
             <Button variant="danger" size="sm" onClick={() => setDeletingAll(true)}>
               <Trash2 className="h-4 w-4" />
@@ -97,13 +96,13 @@ export function VersionsDialog({
         typeToConfirm={name}
         body={
           <p>
-            This deletes {plural(archivedSessions, 'session')} and <span className="text-fg">{formatBytes(archivedBytes)}</span>. The latest version
-            {scene.current ? ` ${versionLabel(scene.current.version)}` : ''} and its sessions are kept.
+            This deletes {plural(archivedSessions, 'recording')} and <span className="text-fg">{formatBytes(archivedBytes)}</span>. The latest version
+            {scene.current ? ` ${versionLabel(scene.current.version)}` : ''} and its recordings are kept.
           </p>
         }
         onConfirm={async () => {
           const r = await removeAll.mutateAsync();
-          notify(`Deleted ${plural(r.deletedVersions, 'version')} and ${plural(r.deletedSessions, 'session')}, freed ${formatBytes(r.freedBytes)}.`);
+          notify(`Deleted ${plural(r.deletedVersions, 'version')} and ${plural(r.deletedSessions, 'recording')}, freed ${formatBytes(r.freedBytes)}.`);
         }}
       />
 
@@ -116,14 +115,14 @@ export function VersionsDialog({
         body={
           deleting && (
             <p>
-              This deletes {plural(deleting.sessionCount, 'session')} and <span className="text-fg">{formatBytes(deleting.sizeBytes + deleting.sessionBytes)}</span>.
+              This deletes {plural(deleting.sessionCount, 'recording')} and <span className="text-fg">{formatBytes(deleting.sizeBytes + deleting.sessionBytes)}</span>.
             </p>
           )
         }
         onConfirm={async () => {
           if (!deleting) return;
           const r = await removeOne.mutateAsync(deleting.version);
-          notify(`Deleted ${versionLabel(deleting.version)} and ${formatCount(r.deletedSessions)} ${r.deletedSessions === 1 ? 'session' : 'sessions'}, freed ${formatBytes(r.freedBytes)}.`);
+          notify(`Deleted ${versionLabel(deleting.version)} and ${formatCount(r.deletedSessions)} ${r.deletedSessions === 1 ? 'recording' : 'recordings'}, freed ${formatBytes(r.freedBytes)}.`);
         }}
       />
     </>

@@ -8,7 +8,7 @@ import { Button } from '../../ui/Button';
 import { CodeField } from '../../ui/CodeField';
 import { Field, FormError } from '../../ui/Field';
 import { TermsAgreement } from '../legal/TermsAgreement';
-import { AuthLayout } from './AuthLayout';
+import { SignedOutLayout } from './SignedOutLayout';
 import { useSubmit } from './useSubmit';
 
 /** Accepting an invitation: the emailed address and 8-digit code (prefilled from the link's `?email=&code=`), a new password and the terms. Success signs in. */
@@ -32,7 +32,7 @@ export function InvitePage() {
   };
 
   return (
-    <AuthLayout title="Accept invitation">
+    <SignedOutLayout title="Accept invitation">
       <h1 className="display text-[34px] leading-10 text-fg">Accept your invitation</h1>
       <p className="mt-2 text-[15px] text-fg-2">Enter the email address and the 8-digit code from your invitation, and choose a password. The code works for 72 hours.</p>
 
@@ -62,6 +62,6 @@ export function InvitePage() {
           Sign in
         </Link>
       </p>
-    </AuthLayout>
+    </SignedOutLayout>
   );
 }

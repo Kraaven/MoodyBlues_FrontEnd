@@ -195,9 +195,16 @@ body {
     0 2px 6px rgb(0 0 0 / 0.3);
 }
 
-/* Instruments over the 3D: solid enough to read. No backdrop blur: the browser would blur again behind every panel on every 3D frame, for a difference barely visible at this opacity. */
+/* Instruments and panels over the 3D: solid enough to read. No backdrop blur: the browser would blur again behind every panel on every 3D frame, which old GPUs pay for, for a difference barely visible at this opacity. */
 .glass {
   background: rgb(35 35 34 / 0.92);
+}
+
+/* Anyone who asked for less transparency gets the plain surface. */
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--color-ink-1);
+  }
 }
 
 .shimmer {

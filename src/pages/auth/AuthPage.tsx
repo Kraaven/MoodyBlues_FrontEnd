@@ -7,7 +7,7 @@ import { safeRedirect } from '../../auth/redirect';
 import type { PendingVerificationResponse } from '../../api/types';
 import { Button } from '../../ui/Button';
 import { Field, FormError, FormNotice } from '../../ui/Field';
-import { AuthLayout } from './AuthLayout';
+import { SignedOutLayout } from './SignedOutLayout';
 import { registrationError, useSubmit } from './useSubmit';
 import { VerifyLogin } from './VerifyLogin';
 import { VerifyRegistration } from './VerifyRegistration';
@@ -43,7 +43,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
 
   if (codeStep) {
     return (
-      <AuthLayout title="Enter your code">
+      <SignedOutLayout title="Enter your code">
         <VerifyLogin
           email={codeStep.email}
           password={password}
@@ -53,13 +53,13 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             setPassword('');
           }}
         />
-      </AuthLayout>
+      </SignedOutLayout>
     );
   }
 
   if (pending) {
     return (
-      <AuthLayout title="Verify your email">
+      <SignedOutLayout title="Verify your email">
         <VerifyRegistration
           email={pending.email}
           password={password}
@@ -69,12 +69,12 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
             setPassword('');
           }}
         />
-      </AuthLayout>
+      </SignedOutLayout>
     );
   }
 
   return (
-    <AuthLayout title={login_ ? 'Sign in' : 'Create account'}>
+    <SignedOutLayout title={login_ ? 'Sign in' : 'Create account'}>
       <h1 className="display text-[34px] leading-10 text-fg">{login_ ? 'Sign in' : 'Create your account'}</h1>
       <p className="mt-2 text-[15px] text-fg-2">{login_ ? 'Watch your play sessions again, in 3D.' : 'It takes a minute.'}</p>
 
@@ -142,6 +142,6 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
           </Link>
         </p>
       )}
-    </AuthLayout>
+    </SignedOutLayout>
   );
 }

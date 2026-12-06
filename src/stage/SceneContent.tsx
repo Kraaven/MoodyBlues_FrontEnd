@@ -219,6 +219,7 @@ export function useStagedScene(
         });
       }
       setState({ root, bounds });
+      useStage.getState().setReadyScene(url);
       useStage.getState().setSceneState({ status: 'ready' });
       useStage.getState().setLoading('scene', null);
       gl.shadowMap.needsUpdate = true;
@@ -239,6 +240,7 @@ export function useStagedScene(
       teardown?.();
       if (mounted) scene.remove(mounted);
       useStage.getState().setSceneRadius(0);
+      useStage.getState().setReadyScene(null);
       setState({ root: null, bounds: null });
       invalidate();
     };

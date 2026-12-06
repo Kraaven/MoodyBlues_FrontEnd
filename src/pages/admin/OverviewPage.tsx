@@ -112,7 +112,7 @@ export function OverviewPage() {
             <Stat label="Projects" value={formatCompact(data.projects)} />
             <Stat label="Scenes" value={formatCompact(data.scenes)} />
             <Stat label="Uploads" value={formatCompact(data.uploads)} />
-            <Stat label="Sessions" value={formatCompact(data.sessions)} />
+            <Stat label="Recordings" value={formatCompact(data.sessions)} />
             <Stat label="Recording now" value={formatCount(data.recordingsLive)} />
           </dl>
         </Panel>
@@ -127,7 +127,7 @@ export function OverviewPage() {
           <Stat label="Waiting for scene" value={queue.waitingForScene} />
           <Stat label="Scenes pending" value={queue.scenesPending} />
           <Stat label="Scenes processing" value={queue.scenesProcessing} />
-          <Stat label="Failed sessions" value={queue.failedSessions} tone={queue.failedSessions > 0 ? 'bad' : undefined} />
+          <Stat label="Failed recordings" value={queue.failedSessions} tone={queue.failedSessions > 0 ? 'bad' : undefined} />
           <Stat label="Failed scenes" value={queue.scenesFailed} tone={queue.scenesFailed > 0 ? 'bad' : undefined} />
         </dl>
       </Panel>
@@ -139,8 +139,8 @@ export function OverviewPage() {
         <ChartCard title="Sign-ups per day">
           <BarChart title="Sign-ups per day, last 30 days" values={data.daily.map((d) => d.signups)} labels={labels} format={formatCount} />
         </ChartCard>
-        <ChartCard title="Sessions per day">
-          <BarChart title="Sessions per day, last 30 days" values={data.daily.map((d) => d.sessions)} labels={labels} format={formatCount} />
+        <ChartCard title="Recordings per day">
+          <BarChart title="Recordings per day, last 30 days" values={data.daily.map((d) => d.sessions)} labels={labels} format={formatCount} />
         </ChartCard>
         <ChartCard title="Uploads per day">
           <BarChart title="Scene uploads per day, last 30 days" values={data.daily.map((d) => d.uploads)} labels={labels} format={formatCount} />

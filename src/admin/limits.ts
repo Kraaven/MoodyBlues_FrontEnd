@@ -24,13 +24,13 @@ export const LIMIT_FIELDS: readonly LimitField[] = [
   { key: 'storageBytes', label: 'Storage', kind: 'bytes', scope: 'All projects of the account together' },
   { key: 'maxProjects', label: 'Projects', kind: 'count', scope: 'Per account' },
   { key: 'maxConcurrentRecordings', label: 'Recordings in progress', kind: 'count', scope: 'Per account' },
-  { key: 'maxSessionsPerDay', label: 'Sessions per 24 h', kind: 'count', scope: 'Per account' },
+  { key: 'maxSessionsPerDay', label: 'Recordings per 24 h', kind: 'count', scope: 'Per account' },
   { key: 'maxRecordedBytesPerDay', label: 'Recorded data per 24 h', kind: 'bytes', scope: 'Per account' },
-  { key: 'maxSessionMinutes', label: 'Session length', kind: 'minutes', scope: 'Per session' },
-  { key: 'maxSessionBytes', label: 'Session size', kind: 'bytes', scope: 'Per session' },
+  { key: 'maxSessionMinutes', label: 'Recording length', kind: 'minutes', scope: 'Per recording' },
+  { key: 'maxSessionBytes', label: 'Recording size', kind: 'bytes', scope: 'Per recording' },
   { key: 'maxSceneUploadBytes', label: 'Scene upload size', kind: 'bytes', scope: 'Per upload' },
   { key: 'maxRevisionsPerScene', label: 'Versions per scene', kind: 'count', scope: 'Per scene' },
-  { key: 'retentionDays', label: 'Keep recordings for', kind: 'days', scope: 'Finished sessions are deleted after this many days unless kept; 0 keeps them forever' },
+  { key: 'retentionDays', label: 'Keep recordings for', kind: 'days', scope: 'Finished recordings are deleted after this many days unless kept; 0 keeps them forever' },
 ];
 
 /** What one input holds: the text typed and, for byte limits, its unit. */

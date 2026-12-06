@@ -66,7 +66,7 @@ export function CameraTargets({ playback, roomy = false }: { playback: Playback;
         {targetLocked && <LockBadge />}
       </SectionTitle>
       {cameras.length === 0 ? (
-        <p className="text-[13px] leading-5 text-fg-2">No cameras in this export. Re-export the scene from Unity (MoodyBlues &gt; Export This Scene).</p>
+        <p className="text-[13px] leading-5 text-fg-2">No cameras in this scene version. Upload the scene again from Unity (MoodyBlues &gt; Export This Scene).</p>
       ) : (
         <div role="group" aria-label="Cameras" className="space-y-0.5">
           {cameras.map((c) => {
@@ -179,7 +179,7 @@ export function LookPicker({ roomy = false }: { roomy?: boolean }) {
           ))}
         </div>
       </div>
-      {look === 'game' && !hasGame && <p className="px-1 text-[12px] leading-4 text-fg-3">This export has no game lighting, so it is drawn in the studio look. Re-export from Unity.</p>}
+      {look === 'game' && !hasGame && <p className="px-1 text-[12px] leading-4 text-fg-3">This scene version has no game lighting, so it is drawn in the studio look. Upload it again from Unity.</p>}
     </div>
   );
 }

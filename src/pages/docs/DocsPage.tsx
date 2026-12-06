@@ -20,8 +20,8 @@ const SETUP: Item[] = [
     title: 'Create a project',
     body: (
       <>
-        One project per Unity game. It holds every scene you export and every session recorded in them. Open it and choose {b('Unity connection')} to see its two keys: the <i>record key</i>, which ships inside
-        builds and can only record sessions, and the <i>upload key</i>, which stays with your developers and uploads scenes.
+        One project per Unity game. It holds every scene you upload and every recording made in them. Open its settings to see its two keys: the <i>record key</i>, which ships inside
+        builds and can only record, and the <i>upload key</i>, which stays with your developers and uploads scenes.
       </>
     ),
   },
@@ -46,7 +46,7 @@ const SETUP: Item[] = [
     title: 'Upload the scene',
     body: (
       <>
-        Choose {b('MoodyBlues > Export This Scene')}. Scenes are also uploaded automatically at build time. Each upload becomes a numbered version of the scene (v.001, v.002, and so on); a recording is always
+        Choose {b('MoodyBlues > Export This Scene')} to upload the scene. Scenes are also uploaded automatically at build time. Each upload becomes a numbered version of the scene (v.001, v.002, and so on); a recording is always
         replayed on the version it was made in.
       </>
     ),
@@ -64,7 +64,7 @@ const SETUP: Item[] = [
 
 const REPLAY: Item[] = [
   {
-    title: 'The studio',
+    title: 'The replay viewer',
     body: <>Open a recording to see the scene with every tracked object moving as it did. The timeline marks every log and error; click a mark to jump to it. The rail on the right opens windows for logs, the hierarchy, the inspector, materials and more.</>,
   },
   {
@@ -73,7 +73,7 @@ const REPLAY: Item[] = [
   },
   {
     title: 'Labels, tags and builds',
-    body: <>Recordings carry what the Unity client reported about itself: the build version, platform and Unity version, and a label and tags when the game sets them. They appear in the lists and the Session details window, and the Recordings tab can filter and search by them.</>,
+    body: <>Recordings carry what the Unity client reported about itself: the build version, platform and Unity version, and a label and tags when the game sets them. They appear in the lists and the Recording details window, and the Recordings tab can filter and search by them.</>,
   },
   {
     title: 'Sharing',
@@ -93,27 +93,27 @@ const REPLAY: Item[] = [
 const TROUBLESHOOTING: Item[] = [
   {
     title: 'Test Connection fails',
-    body: <>Check that the whole record key was pasted, that it has not been rotated since (rotating replaces the key at once), and that the Editor can reach the server. The project must not be paused: {b('Recording is paused')} on the project page refuses new sessions.</>,
+    body: <>Check that the whole record key was pasted, that it has not been rotated since (rotating replaces the key at once), and that the Editor can reach the server. The project must not be paused: {b('Recording is paused')} on the project page refuses new recordings.</>,
   },
   {
-    title: 'A session never appears',
-    body: <>The checklist on the project page shows how far things got. If Unity is connected but nothing is recorded, check that recording is not paused, and that your account is not at a limit (sessions per day, sessions at once, storage); the usage panel on the project page shows them.</>,
+    title: 'A recording never appears',
+    body: <>The checklist on the project page shows how far things got. If Unity is connected but nothing is recorded, check that recording is not paused, and that your account is not at a limit (recordings per day, recordings at once, storage); the usage panel on the project page shows them.</>,
   },
   {
-    title: 'A session says it is waiting for its scene',
-    body: <>It was recorded in a version of the scene that was never uploaded. Export that version from Unity with {b('MoodyBlues > Export This Scene')} and the replay is built automatically.</>,
+    title: 'A recording says it is waiting for its scene',
+    body: <>It was recorded in a version of the scene that was never uploaded. Upload that version from Unity with {b('MoodyBlues > Export This Scene')} and the replay is built automatically.</>,
   },
   {
     title: 'The replay could not be built',
-    body: <>Open the session; the message says why. {b('Rebuild replay')} in the recording&rsquo;s menu tries again. If it keeps failing, send the recording&rsquo;s short id (like #3f9c2a) to your administrator.</>,
+    body: <>Open the recording; the message says why. {b('Rebuild replay')} in the recording&rsquo;s menu tries again. If it keeps failing, send the recording&rsquo;s short id (like #3f9c2a) to your administrator.</>,
   },
   {
     title: 'The recording did not end cleanly',
-    body: <>The game stopped streaming without ending the session: a crash, a kill, or a lost connection. Everything up to that point is there; the end may be missing.</>,
+    body: <>The game stopped streaming without ending the recording: a crash, a kill, or a lost connection. Everything up to that point is there; the end may be missing.</>,
   },
   {
     title: 'Some objects are in the wrong place',
-    body: <>The Session details window counts {b('hard clamps')}: transforms that were outside the configured ranges. Raise the ranges in the scene config in Unity and record again.</>,
+    body: <>The Recording details window counts {b('hard clamps')}: transforms that were outside the configured ranges. Raise the ranges in the scene config in Unity and record again.</>,
   },
   {
     title: 'The 3D view is not available',
@@ -196,7 +196,7 @@ function Shortcuts({ title, rows }: { title: string; rows: ShortcutRow[] }) {
   );
 }
 
-/** Help inside the app: the integration guide, what the studio can do, the keys, and what to try when something does not work. Public. */
+/** Help inside the app: the integration guide, what the replay viewer can do, the keys, and what to try when something does not work. Public. */
 export function DocsPage() {
   const { user } = useAuth();
   useWindowTitle('Documentation');
@@ -229,13 +229,13 @@ export function DocsPage() {
           </Section>
           <Section id="shortcuts" title="Keyboard shortcuts">
             <p className="mb-6 text-[14px] text-fg-2">
-              In the 3D studio. Press {<Kbd>?</Kbd>} there for this list. Keys do nothing while you type in a field or while a dialog is open.
+              In the 3D replay viewer. Press {<Kbd>?</Kbd>} there for this list. Keys do nothing while you type in a field or while a dialog is open.
             </p>
             <div className="grid gap-10 sm:grid-cols-2">
               <Shortcuts title="View" rows={GENERAL_SHORTCUTS} />
               <Shortcuts title="Playback" rows={[...PLAYBACK_SHORTCUTS, ...NOTE_SHORTCUTS]} />
             </div>
-            <p className="mt-6 text-[13px] text-fg-3">The owner of a share link can lock some of these for visitors; the studio then leaves them out of its list.</p>
+            <p className="mt-6 text-[13px] text-fg-3">The owner of a share link can lock some of these for visitors; the viewer then leaves them out of its list.</p>
           </Section>
           <Section id="troubleshooting" title="Troubleshooting">
             <ItemList items={TROUBLESHOOTING} />

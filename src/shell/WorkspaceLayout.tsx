@@ -2,13 +2,20 @@ import type { ReactNode } from 'react';
 import { useRecentActivity } from '../pages/useRecentActivity';
 import { cn } from '../ui/cn';
 import { LegalLinks } from '../pages/legal/TermsAgreement';
+import { useBackdropAvailable } from '../stage/useProjectBackdrop';
 import { TopBar, type Crumb } from './TopBar';
 
 /**
  * The frame of every browse page: one slim top bar and a main column. There is no sidebar; the
  * breadcrumb in the bar is the navigation and its project crumb switches projects.
+ *
+ * With `backdrop`, the page sits over the live 3D scene (the page calls `useProjectBackdrop` or
+ * `useDemoBackdrop`): it paints no surface of its own, only a scrim that keeps text readable, and the
+ * top bar turns to glass. Where no backdrop is drawn (a narrow screen, no WebGL) it falls back to the
+ * plain surface.
  */
-export function WorkspaceLayout({ children, crumbs }: { children: ReactNode; crumbs?: Crumb[] }) {
+export function WorkspaceLayout({ children, crumbs, backdrop = false }: { children: ReactNode; crumbs?: Crumb[]; backdrop?: boolean }) {
+  const over = useBackdropAvailable() && backdrop;
   const { now } = useRecentActivity();
   const first = now[0];
   const liveHref =
@@ -18,7 +25,9 @@ export function WorkspaceLayout({ children, crumbs }: { children: ReactNode; cru
 
   return (
     <div className="flex min-h-dvh flex-col">
-      <TopBar crumbs={crumbs} live={now.length > 0} liveHref={liveHref} />
+      {/* Above the Stage (-z-10), below the page: a vertical wash, heavier toward the bottom where the content is. */}
+      {over && <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-[9] bg-linear-to-b from-ink-2/60 to-ink-2/85" />}
+      <TopBar crumbs={crumbs} live={now.length > 0} liveHref={liveHref} glass={over} />
       <main id="main" className="relative isolate min-w-0 flex-1">
         {children}
       </main>
@@ -27,6 +36,11 @@ export function WorkspaceLayout({ children, crumbs }: { children: ReactNode; cru
       </footer>
     </div>
   );
+}
+
+/** A list or group of content on a backdrop page: a translucent rounded surface over the scene. */
+export function Panel({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cn('glass rounded-[var(--radius-card)] border border-rule-strong/60', className)}>{children}</div>;
 }
 
 /** The padded content column inside a layout. */

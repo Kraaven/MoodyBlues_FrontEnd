@@ -3,15 +3,12 @@ import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCreateProject } from '../api/queries';
 import { errorText } from '../api/client';
-import { PageBody, PageHeader, WorkspaceLayout } from '../shell/WorkspaceLayout';
-import { idleView } from '../stage/store';
-import { useStageView } from '../stage/useStageView';
+import { SetupFrame } from './setup/SetupFrame';
 import { Button, LinkButton } from '../ui/Button';
 import { Field, FormError } from '../ui/Field';
 import { useWindowTitle } from '../lib/useWindowTitle';
 
 export function NewProjectPage() {
-  useStageView(idleView('new-project'));
   useWindowTitle('New project');
   const [name, setName] = useState('');
   const create = useCreateProject();
@@ -20,36 +17,31 @@ export function NewProjectPage() {
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const project = await create.mutateAsync(name.trim()).catch(() => null);
-    // The project page opens on its Unity connection: the one thing to do next.
-    if (project) navigate(`/projects/${project.id}?connect=1`, { replace: true });
+    // A new project goes straight into its setup flow: the one thing to do next.
+    if (project) navigate(`/projects/${project.id}/setup`, { replace: true });
   };
 
   return (
-    <WorkspaceLayout crumbs={[{ label: 'Projects', to: '/projects' }, { label: 'New project' }]}>
-      <PageBody width="narrow">
-        <PageHeader title="New project" meta="One project per Unity game. It holds every scene and recording." />
-        <form onSubmit={onSubmit} className="mt-10 space-y-8">
-          <Field
-            label="Project name"
-            required
-            autoFocus
-            maxLength={200}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Aperture"
-            hint="Usually the name of the Unity game."
-          />
-          <FormError>{create.isError ? errorText(create.error) : null}</FormError>
-          <div className="flex items-center gap-2">
-            <Button type="submit" loading={create.isPending} disabled={!name.trim()}>
-              Create project
-            </Button>
-            <LinkButton to="/projects" variant="ghost">
-              Cancel
-            </LinkButton>
-          </div>
-        </form>
-      </PageBody>
-    </WorkspaceLayout>
+    <SetupFrame bar={<LinkButton to="/projects" variant="ghost" size="sm">Cancel</LinkButton>}>
+      <p className="eyebrow">Step 0 · Name your project</p>
+      <h1 className="display mt-4 text-[30px] leading-9 text-fg">New project</h1>
+      <p className="mt-3 text-[15px] leading-6 text-fg-2">One project per Unity game. It holds every scene and recording.</p>
+      <form onSubmit={onSubmit} className="mt-8 space-y-7">
+        <Field
+          label="Project name"
+          required
+          autoFocus
+          maxLength={200}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Aperture"
+          hint="Usually the name of the Unity game."
+        />
+        <FormError>{create.isError ? errorText(create.error) : null}</FormError>
+        <Button type="submit" loading={create.isPending} disabled={!name.trim()}>
+          Create project
+        </Button>
+      </form>
+    </SetupFrame>
   );
 }

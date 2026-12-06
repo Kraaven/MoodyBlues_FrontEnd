@@ -30,7 +30,7 @@ function healthRows(session: SharedSessionDetail, replay: Replay | null): Health
     {
       ok: session.endedCleanly,
       label: session.endedCleanly ? 'Ended cleanly' : 'Did not end cleanly',
-      detail: session.endedCleanly ? undefined : 'The game stopped streaming without ending the session (a crash, a kill or a lost connection). The end may be missing.',
+      detail: session.endedCleanly ? undefined : 'The game stopped streaming without ending the recording (a crash, a kill or a lost connection). The end may be missing.',
     },
     {
       ok: session.hardClamps === 0,
@@ -77,7 +77,7 @@ export function DetailsWindow({ session, replay }: { session: SharedSessionDetai
         )}
       </ul>
       <Rule />
-      <SectionTitle>Session</SectionTitle>
+      <SectionTitle>Recording</SectionTitle>
       <dl>
         {hasMetadata(session.metadata) && (
           <>

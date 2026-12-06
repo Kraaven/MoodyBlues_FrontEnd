@@ -266,7 +266,7 @@ export function parseReplay(buffer: ArrayBuffer): Replay {
   const version = view.getUint16(4, true);
   if (version !== REPLAY_FORMAT_VERSION) {
     throw new ReplayFormatError(
-      `This replay uses format ${version}; this viewer reads format ${REPLAY_FORMAT_VERSION}. Rebuild the replay from the session's menu.`,
+      `This replay uses format ${version}; this viewer reads format ${REPLAY_FORMAT_VERSION}. Rebuild the replay from the recording's menu.`,
     );
   }
 

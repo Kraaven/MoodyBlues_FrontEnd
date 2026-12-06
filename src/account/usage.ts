@@ -21,7 +21,7 @@ export function usageRows(account: Pick<AccountResponse, 'usage' | 'limits'>): U
     row('Storage', u.storageBytes, l.storageBytes, formatBytes),
     row('Projects', u.projects, l.maxProjects, formatCount),
     row('Recordings in progress', u.recordingSessions, l.maxConcurrentRecordings, formatCount),
-    row('Sessions, last 24 h', u.sessionsToday, l.maxSessionsPerDay, formatCount),
+    row('Recordings, last 24 h', u.sessionsToday, l.maxSessionsPerDay, formatCount),
     row('Recorded data, last 24 h', u.recordedBytesToday, l.maxRecordedBytesPerDay, formatBytes),
   ];
 }
@@ -30,8 +30,8 @@ export function usageRows(account: Pick<AccountResponse, 'usage' | 'limits'>): U
 export function perItemLimits(limits: AccountResponse['limits']): { label: string; value: string }[] {
   const text = (v: number, f: (n: number) => string) => (v > 0 ? f(v) : 'Unlimited');
   return [
-    { label: 'Session length', value: text(limits.maxSessionMinutes, formatMinutes) },
-    { label: 'Session size', value: text(limits.maxSessionBytes, formatBytes) },
+    { label: 'Recording length', value: text(limits.maxSessionMinutes, formatMinutes) },
+    { label: 'Recording size', value: text(limits.maxSessionBytes, formatBytes) },
     { label: 'Scene upload size', value: text(limits.maxSceneUploadBytes, formatBytes) },
     { label: 'Versions per scene', value: text(limits.maxRevisionsPerScene, formatCount) },
     { label: 'Recordings are kept', value: limits.retentionDays > 0 ? `${formatCount(limits.retentionDays)} days` : 'Forever' },

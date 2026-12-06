@@ -43,6 +43,11 @@ export interface StageView {
   idleOrbit?: boolean;
   /** With free control: the wheel zooms. Off for previews on scrolling pages. */
   zoom?: boolean;
+  /**
+   * A dimmed scene behind a browse page: it appears quietly (no preloader card) and its demo holds
+   * still, so the only motion is the camera's slow drift.
+   */
+  backdrop?: boolean;
 }
 
 /** A page that draws no 3D: the Stage rests, invisible, under its id. */
@@ -124,6 +129,9 @@ interface StageState {
   /** Something else (the welcome card) shows the downloads, so the floating preloader stays away. */
   loadingHidden: boolean;
   scene: SceneState;
+  /** The URL of the scene version that is built and on the Stage, null while none is. */
+  readyScene: string | null;
+  setReadyScene: (url: string | null) => void;
   /** Measured contents of scene versions loaded in this tab, by scene URL. */
   summaries: Record<string, SceneSummary>;
   setSummary: (summary: SceneSummary) => void;
@@ -155,6 +163,8 @@ interface StageState {
   setView: (view: StageView) => void;
   /** Move the camera to a new pose without changing anything else about the view. */
   setCameraPose: (camera: CameraPose, durationMs?: number) => void;
+  /** Fade the Stage to a new opacity without touching the camera. */
+  setDim: (dim: number, durationMs?: number) => void;
   setStatus: (status: StageStatus) => void;
   setLoading: (key: string, loading: LoadingState | null) => void;
   setLoadingHidden: (hidden: boolean) => void;
@@ -205,6 +215,8 @@ export const useStage = create<StageState>((set, get) => ({
   loading: {},
   loadingHidden: false,
   scene: { status: 'idle', error: null, attempt: 0 },
+  readyScene: null,
+  setReadyScene: (readyScene) => set({ readyScene }),
   summaries: {},
   setSummary: (summary) => set({ summaries: { ...get().summaries, [summary.key]: summary } }),
   framedKey: null,
@@ -239,6 +251,10 @@ export const useStage = create<StageState>((set, get) => ({
   setCameraPose: (camera, durationMs = 900) => {
     const { pose, view, poseVersion } = get();
     set({ pose: toPose(camera, pose.dim, view.drift ?? false), poseVersion: poseVersion + 1, durationMs });
+  },
+  setDim: (dim, durationMs = 900) => {
+    const { pose, poseVersion } = get();
+    set({ pose: { ...pose, dim }, poseVersion: poseVersion + 1, durationMs });
   },
   setStatus: (status) => set({ status }),
   setLoadingHidden: (loadingHidden) => set({ loadingHidden }),

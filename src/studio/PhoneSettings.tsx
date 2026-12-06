@@ -94,7 +94,7 @@ export function PhoneSettings({
 
             {logsAvailable && <PhoneLogs playback={playback} replay={replay} />}
 
-            <p className="mt-5 text-[13px] leading-5 text-fg-3">For the full studio (hierarchy, inspector, materials and more), open this on a laptop.</p>
+            <p className="mt-5 text-[13px] leading-5 text-fg-3">For the full viewer (hierarchy, inspector, materials and more), open this on a laptop.</p>
             {actions && <div className="mt-3 flex flex-wrap gap-2">{actions}</div>}
           </div>
           <div aria-hidden="true" className="shrink-0" style={{ height: 'env(safe-area-inset-bottom)' }} />

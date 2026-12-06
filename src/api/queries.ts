@@ -3,7 +3,7 @@ import { apiFetch, apiJson, ApiError } from './client';
 import { deleteProject, renameProject } from './projectActions';
 import { sharingBody, type ShareExpiryDays, type ShareFlags } from '../share/shareExpiry';
 import { onboardingRefetchInterval } from '../shell/onboarding';
-import { toApiQuery, type RecordingsFilter } from '../pages/recordings/recordingsFilter';
+import { toApiQuery, type RecordingsFilter } from '../pages/project/recordingsFilter';
 import {
   CHANGING_STATUSES,
   type BulkDeleteResponse,

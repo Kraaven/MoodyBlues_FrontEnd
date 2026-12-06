@@ -54,7 +54,7 @@ export function RawWindow({ session }: { session: SharedSessionDetail | null }) 
 
   const items = [
     { id: 'selection' as const, label: 'Selection' },
-    ...(session ? [{ id: 'session' as const, label: 'Session' }] : []),
+    ...(session ? [{ id: 'session' as const, label: 'Recording' }] : []),
     { id: 'file' as const, label: 'glTF file' },
   ];
 
@@ -64,7 +64,7 @@ export function RawWindow({ session }: { session: SharedSessionDetail | null }) 
         <SegmentTabs value={mode} onChange={setMode} items={items} />
       </div>
       {mode === 'session' && session ? (
-        <JsonView value={session} label="Session record from the server" />
+        <JsonView value={session} label="Recording record from the server" />
       ) : mode === 'file' ? (
         info ? <JsonView value={info.json} label="The glTF JSON in this scene version" /> : <EmptyNote>The scene is still loading.</EmptyNote>
       ) : selected && root ? (

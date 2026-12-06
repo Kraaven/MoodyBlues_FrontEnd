@@ -1,8 +1,8 @@
 # MoodyBlues Dashboard and Replay Viewer
 
 The frontend is where a team watches what was recorded. People sign in, create projects (each
-with the connection string that goes into the Unity project's settings), manage scenes and their
-versions, and play recorded sessions back in 3D with a timeline, logs and an object inspector. It
+with the record key and upload key that go into the Unity project's settings), manage scenes and their
+versions, and play recordings back in 3D with a timeline, logs and an object inspector. It
 is a React 19 + Vite + TypeScript single-page app; 3D is three.js through React Three Fiber.
 
 Companion documents: `MoodyBlues_Backend/README.md` (where the data comes from) and
@@ -90,9 +90,9 @@ documentation, the legal pages, share links and the embed player are public. Any
 | `/forgot-password` | Reset a forgotten password with an emailed code (`pages/auth/ForgotPasswordPage.tsx`) |
 | `/projects` | The lobby: projects, with anything recording or broken above them (`LobbyPage`) |
 | `/projects/new` | Create a project (`NewProjectPage`) |
-| `/projects/:projectId` | A project's scenes; **Unity connection** opens the connection string dialog, and the getting-started checklist (`shell/SetupGuide.tsx`) ticks itself from `GET /api/projects/{id}/onboarding`, polling every 5 s until done. The page also sets how replays are emailed (`notifyOnReplay`). `?connect=1` opens the dialog on arrival (`ProjectPage`) |
-| `/projects/:projectId/recordings` | Every recording of the project across its scenes: filters, sorting, paging and bulk delete, all kept in the URL query; refreshes while any recording is live (`pages/recordings/RecordingsPage.tsx`) |
-| `/projects/:projectId/scenes/:sceneId` | Scene: title (the name given here, else the Unity name, else the GUID; long titles truncate), a version picker (`?version=N`, default the current one), its recordings with their glyphs (the row menu offers Share, Delete, and **Rebuild replay** for failed builds only), recordings waiting for a scene version, and a menu for rename (with **Reset to Unity name**), download, copy GUID, **Manage versions** and delete (`pages/scene/ScenePage.tsx`) |
+| `/projects/:projectId` | The project home: its recordings across every scene (filters, sorting, paging and bulk delete, all kept in the URL query, e.g. `?scene=<sceneId>&status=Failed`; refreshes while any recording is live; the row menu offers Share, Keep, **Rebuild replay** for failed builds only, and Delete), with a compact scenes strip above whose rows filter the list. A scene's menu has Open in 3D, rename (with **Reset to Unity name**), copy GUID, download, **Manage versions** and delete, and flags failed optimizations and recordings waiting for a scene version. `SetupBanner` (`shell/SetupGuide.tsx`) shows until setup is done. The backend list has no scene-version filter, so none is offered (`pages/project/ProjectHome.tsx`) |
+| `/projects/:projectId/settings` | Project settings, one column: Unity keys (view, copy, rotate), share defaults (autosaved), email notifications (`notifyOnReplay`), recording pause and usage, rename and delete (`pages/settings/ProjectSettingsPage.tsx`) |
+| `/projects/:projectId/setup` | The guided setup flow (`pages/setup/SetupPage.tsx`) |
 | `/projects/:projectId/scenes/:sceneId/view` | The 3D studio on a scene version, for inspecting it; `?version=N` picks an older one (`studio/StudioPage.tsx`) |
 | `/projects/:projectId/scenes/:sceneId/sessions/:sessionId` | The same studio with a session playing; `?t=42.5` starts at a time |
 
@@ -212,12 +212,12 @@ hidden tab. A 401 that a refresh cannot fix signs the user out with "Your sessio
 lobby's "recent activity" is bounded to 13 requests (the four newest projects, each with its most
 recently updated scene; `pages/useRecentActivity.ts`).
 
-**Unity connection** (`src/shell/ConnectionDialog.tsx`). Every project has two keys, each shown
-masked as a connection string (`https://mbr_Q7xZ2a...@moodyblues-api.kraaven.net`) with a button that
+**Unity keys** (`src/shell/projectKeys.tsx`). Every project has two keys, each shown
+masked (`https://mbr_Q7xZ2a...@moodyblues-api.kraaven.net`) with a button that
 copies it in full and a **Rotate** (a destructive confirm saying what stops working):
 
 - **Record key** (`mbr_`, `recordConnectionString`): goes in *MoodyBlues > Settings*, ships inside
-  builds, safe to commit, can only record sessions.
+  builds, safe to commit, can only record.
 - **Upload key** (`mbu_`, `uploadConnectionString`): kept out of version control. Unity stores it in
   `UserSettings/MoodyBluesUploadKey.txt`, CI sets `MOODYBLUES_UPLOAD_KEY`. The Editor uses it to
   upload scenes; builds never upload, they only record.
@@ -227,7 +227,7 @@ connection string as `null` only when it can no longer decrypt the stored key (i
 changed), and the dialog then says to rotate. The setup steps (`shell/SetupGuide.tsx`) are one
 click away.
 
-**Recording and usage** (`src/pages/ProjectUsage.tsx`, top of the project page). A pause/resume
+**Recording and usage** (`src/pages/settings/ProjectUsage.tsx`, on the settings page). A pause/resume
 switch (`PUT /api/projects/{id}/recording`, `{ paused }`; while paused the server refuses new
 handshakes) and a readout of `usage`: storage, sessions in the last 24 h, recorded bytes in the
 last 24 h and live sessions, each as used / limit. A limit of 0 is unlimited and shows "no limit".
@@ -236,6 +236,16 @@ Creating a project can fail with 409 and a message (project limit); `NewProjectP
 Deletes show what goes before and after: a session needs a plain confirm; an archived version,
 the whole archive and the scene need the scene name typed. The toast afterwards reports the
 backend's counts (`{ deletedVersions, deletedSessions, freedBytes }`).
+
+### Terminology
+
+User-facing words are settled; code and the API keep older names. A **recording** is a captured play
+session (code and API: `session`; "play session" is used only for what Unity does). A **scene version**
+is one uploaded GLB, and **upload** is the verb for sending it (the Unity command *Export This Scene*
+is named by that exact label only). The **record key** and **upload key** are the two project keys
+(code and API: `connectionString`); the key is the thing you copy. A **replay** is the compiled thing
+you watch. "Studio" is an internal name for the viewer (`src/studio/`); users see "replay viewer".
+The *Studio* lighting look is a different thing and keeps its name.
 
 ## 3. How a replay plays (`src/viewer/replay/`, `src/studio/`)
 
@@ -318,7 +328,7 @@ directly. React re-renders on user actions and, for the current log row, about 8
   |---|---|
   | Recordings | The sessions of the version on screen; choosing one plays it on this scene |
   | Logs (`LogsWindow.tsx`) | The session's logs only, in time order, each in its own Unity colour; All / Info / Warnings / Errors filters, search, virtualized, follows the playhead; every row is a seek. Only with a session |
-  | Session details | Recording health (the client's counters, including rotation widenings), session facts. Read only, for owners and shared views alike. Only with a session |
+  | Recording details | Recording health (the client's counters, including rotation widenings), recording facts. Read only, for owners and shared views alike. Only with a session |
   | Hierarchy | The scene's tree, searchable; during a replay the recorded objects as they are now |
   | Inspector | The selected object: name, ObjectID, live local and world transform, Unity path |
   | Materials, Textures, Geometry | Read from the loaded GLB by `inspector/inspection.ts`: materials with every texture channel, de-duplicated textures with estimated GPU memory, geometries and what shares them, vertex statistics |
@@ -429,7 +439,7 @@ applies only on `/share/:token`.
   speed to the nearest Timeline step, near clip above zero or null, start time at zero or later),
   and a panel that is not available is never open at the start. It never throws.
 - **Project defaults ("share defaults") and links.** Each project has a template, edited from the
-  project page ("Share defaults"; camera by name, no start time) through
+  project settings page ("Share defaults"; camera by name, no start time) through
   `PUT /api/projects/{id}/share-defaults`. When a recording is first made public the server copies
   the template into the link; after that the link is edited on its own through
   `PUT /api/sessions/{id}/share-settings`, and later template edits do not touch it. After
@@ -475,7 +485,7 @@ src/
   api/          client.ts (fetch with cookies, CSRF header, refresh and retry on 401), types.ts (contracts),
                 queries.ts (TanStack Query hooks, polling, mutations, scene file download)
   auth/         AuthProvider, ProtectedRoute, useAuth, redirect.ts (safeRedirect)
-  share/        ShareDialog, ShareDefaultsDialog, ShareSettingsEditor, shareSettings (schema, parse, lock tests), shareLayout, useAutosave
+  share/        ShareDialog, ShareDefaultsEditor, ShareSettingsEditor, shareSettings (schema, parse, lock tests), shareLayout, useAutosave
   ui/           the component kit on Radix (Button, Dialog, Menu, Tabs, Toast, Chip, ...), ActivityGlyph, SnapshotImage
   stage/        the root canvas: store (views, content types, camera), StageHost, CameraRig, DemoScene,
                 scene cache (sceneAssets, sceneSource), snapshots, StageSurface, StagePreloader
@@ -483,7 +493,7 @@ src/
                 logNav, unityPath, studioStore, windows/ (the tool windows and their layout)
   inspector/    inspection.ts (reads a loaded scene), thumbnails.ts
   shell/        WorkspaceLayout and TopBar (page frame), ConnectionDialog, SetupGuide
-  pages/        auth/, lobby, new project, project, scene/ (page, recordings table, versions dialog)
+  pages/        auth/, lobby, new project, project/ (home, scenes panel, recordings list and its URL filter, versions dialog), settings/ (settings page and its sections), setup/
   debug/        the studio's Debug window and its scene effects (lazy)
   viewer/       core/ (gltf, palette, atmosphere, outline, look and tier rules, the game look: scene
                 extension, MbSurface and its shader patch, sky, lightmap UVs, light rules; imports

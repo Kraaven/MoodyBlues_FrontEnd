@@ -21,7 +21,7 @@ export function onboardingSteps(o: OnboardingResponse): OnboardingStep[] {
   return [
     { id: 'connect', title: 'Unity connected', done: connected, atUtc: o.clientConnectedAtUtc ?? o.connectionStringSetAtUtc },
     { id: 'scene', title: 'First scene uploaded', done: o.firstSceneUploaded, atUtc: o.firstSceneUploadedAtUtc },
-    { id: 'session', title: 'First session recorded', done: o.firstSessionRecorded, atUtc: o.firstSessionRecordedAtUtc },
+    { id: 'session', title: 'First recording', done: o.firstSessionRecorded, atUtc: o.firstSessionRecordedAtUtc },
   ];
 }
 

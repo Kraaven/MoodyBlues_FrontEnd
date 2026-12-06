@@ -9,7 +9,7 @@ export const GENERAL_SHORTCUTS: ShortcutRow[] = [
   [['Esc'], 'Clear the selection'],
   [['C'], "Copy the selection's Unity path"],
   [['G'], 'Grid on / off', 'grid'],
-  [['V'], 'Next exported camera', 'cameraTarget'],
+  [['V'], 'Next scene camera', 'cameraTarget'],
   [['Shift', 'V'], 'Free camera', 'cameraTarget'],
   [['P'], 'First person / follow, on the focused camera', 'cameraMode'],
   [['Alt', '1–9, 0'], 'Open the tool windows, in rail order'],

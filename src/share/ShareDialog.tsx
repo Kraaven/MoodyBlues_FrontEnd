@@ -236,7 +236,7 @@ function ViewerSettingsSection({ summary, children }: { summary: string | null; 
       </Collapsible.Trigger>
       <Collapsible.Content className="overflow-hidden">
         <div className="space-y-4 pt-3">
-          <p className="text-[13px] leading-5 text-fg-3">What visitors of this link start with, and what they cannot change. Your own studio is never restricted.</p>
+          <p className="text-[13px] leading-5 text-fg-3">What visitors of this link start with, and what they cannot change. Your own view is never restricted.</p>
           {children}
         </div>
       </Collapsible.Content>

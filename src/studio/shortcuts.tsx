@@ -227,7 +227,7 @@ export function ShortcutsDialog({ playback, windowCount, notes }: { playback: bo
     <Dialog open={open} onOpenChange={setOpen} title="Keyboard shortcuts" width="lg">
       <div className="grid gap-10 sm:grid-cols-2">
         <Table title="View" rows={visibleRows(GENERAL_SHORTCUTS, share, windowCount)} />
-        <Table title={playback ? 'Playback' : 'Playback (in a session)'} rows={visibleRows([...PLAYBACK_SHORTCUTS, ...(notes ? NOTE_SHORTCUTS : [])], share, windowCount)} />
+        <Table title={playback ? 'Playback' : 'Playback (in a recording)'} rows={visibleRows([...PLAYBACK_SHORTCUTS, ...(notes ? NOTE_SHORTCUTS : [])], share, windowCount)} />
       </div>
     </Dialog>
   );

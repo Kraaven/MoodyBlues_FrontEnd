@@ -38,7 +38,7 @@ export function ActivityGlyph({ session, className }: Props) {
 }
 
 function describeActivity(s: SessionSummary): string {
-  return `Timeline of the whole session: ${plural(s.errorLogCount, 'error')}, ${plural(s.warningLogCount, 'warning')}, ${plural(s.spawnCount, 'spawn')}.`;
+  return `Timeline of the whole recording: ${plural(s.errorLogCount, 'error')}, ${plural(s.warningLogCount, 'warning')}, ${plural(s.spawnCount, 'spawn')}.`;
 }
 
 function describeUnavailable(s: SessionSummary): string {

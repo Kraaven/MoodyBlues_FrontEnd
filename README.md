@@ -1,7 +1,7 @@
 # MoodyBlues Dashboard
 
-The web dashboard for MoodyBlues: projects (with the connection string for the Unity client),
-scenes and their versions, and a 3D studio for recorded play sessions with a timeline, logs and an
+The web dashboard for MoodyBlues: projects (with the record key and upload key for the Unity client),
+scenes and their versions, and a 3D replay viewer for recordings with a timeline, logs and an
 object inspector. A recording can be made public and shared by link, which anyone can watch
 read-only without signing in. One persistent 3D stage sits behind the whole app; the pages direct it.
 
@@ -28,7 +28,7 @@ npm run build   # strict type-check (tsc -b) + production build to dist/
 npm run preview # serve dist/
 ```
 
-The studio rail's Debug tool opens the developer window. `?stage=off` shows the
+The viewer rail's Debug tool opens the developer window. `?stage=off` shows the
 no-WebGL fallback, and `?motion=reduce` forces reduced motion.
 
 ## Deploying

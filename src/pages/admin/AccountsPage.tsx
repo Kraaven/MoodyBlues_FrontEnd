@@ -123,9 +123,9 @@ export function AccountsPage() {
                 <SortHeader id="projects" label="Projects" align="right" {...header} />
                 <SortHeader id="scenes" label="Scenes" align="right" {...header} />
                 <SortHeader id="uploads" label="Uploads" align="right" {...header} />
-                <SortHeader id="sessions" label="Sessions" align="right" {...header} />
+                <SortHeader id="sessions" label="Recordings" align="right" {...header} />
                 <SortHeader id="storage" label="Storage" align="right" {...header} />
-                <SortHeader id="sessions24h" label="Sessions 24 h" align="right" {...header} />
+                <SortHeader id="sessions24h" label="Recordings 24 h" align="right" {...header} />
                 <th scope="col" className={th}>
                   Status
                 </th>

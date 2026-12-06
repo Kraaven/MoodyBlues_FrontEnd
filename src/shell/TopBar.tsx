@@ -75,9 +75,22 @@ function ProjectSwitcher({ label }: { label: string }) {
  * anything is recording, and the account. Where you are is the only navigation; the project crumb
  * doubles as the project switcher.
  */
-export function TopBar({ crumbs = [], live, liveHref, className }: { crumbs?: Crumb[]; live?: boolean; liveHref?: string; className?: string }) {
+export function TopBar({
+  crumbs = [],
+  live,
+  liveHref,
+  glass = false,
+  className,
+}: {
+  crumbs?: Crumb[];
+  live?: boolean;
+  liveHref?: string;
+  /** Sits over the 3D backdrop: translucent instead of solid. */
+  glass?: boolean;
+  className?: string;
+}) {
   return (
-    <header className={cn('sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-ink-2/95 px-4 sm:px-6', className)}>
+    <header className={cn('sticky top-0 z-30 flex h-14 shrink-0 items-center gap-3 border-b border-rule px-4 sm:px-6', glass ? 'glass' : 'bg-ink-2/95', className)}>
       <Link to="/projects" aria-label="MoodyBlues home" className="flex shrink-0 items-center gap-2.5">
         <Mark className="text-[24px]" live={live} />
         <Wordmark className="max-sm:hidden" />

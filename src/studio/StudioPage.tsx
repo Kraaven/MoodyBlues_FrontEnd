@@ -256,7 +256,7 @@ export default function StudioPage() {
               <p className="px-6 py-6 text-[14px] text-fg-2">The logs appear once the replay is built.</p>
             ),
         },
-        { id: 'details', title: 'Session details', icon: Activity, group: 'recordings', description: 'Recording health and statistics', render: () => (detail ? <DetailsWindow session={detail} replay={replay.data ?? null} /> : null) },
+        { id: 'details', title: 'Recording details', icon: Activity, group: 'recordings', description: 'Recording health and statistics', render: () => (detail ? <DetailsWindow session={detail} replay={replay.data ?? null} /> : null) },
       );
       if (canNote || notes.length > 0) {
         list.push({
@@ -306,7 +306,7 @@ export default function StudioPage() {
   const error = sharedView ? shared.error : (project.error ?? scene.error ?? session.error);
   const showTimeline = hasSession;
   const timelineHeight = useElementHeight(timelineRef, showTimeline);
-  const backHref = version && !version.isCurrent ? `${base}?version=${version.version}` : base;
+  const backHref = `/projects/${projectId}?scene=${encodeURIComponent(sceneId ?? '')}`;
 
   const toggleFullscreen = () => (document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen?.().catch(() => undefined));
   const tools: RailTool[] = [
@@ -556,14 +556,14 @@ function CentreState({
   let card: React.ReactNode = null;
   if (error) card = <ErrorState error={error} title="This did not load" onRetry={onRetry} className="max-w-lg" />;
   else if (sceneError) card = <ErrorState error={sceneError} title="The scene did not load" onRetry={() => useStage.getState().retryScene()} className="max-w-lg" />;
-  else if (noVersion) card = <StateCard icon={<Hourglass className="h-5 w-5 text-wait" />} title="This scene has no version to show" body="Export it from Unity with MoodyBlues > Export This Scene." />;
+  else if (noVersion) card = <StateCard icon={<Hourglass className="h-5 w-5 text-wait" />} title="This scene has no version to show" body="Upload it from Unity with MoodyBlues > Export This Scene." />;
   else if (session && session.status !== 'Ready') {
     switch (session.status) {
       case 'Recording':
         card = (
           <StateCard
             icon={<span className="h-3 w-3 animate-pulse-live rounded-full bg-live" />}
-            title="This session is still being recorded"
+            title="This recording is still being made"
             body={<>The replay is built when it ends. Last data arrived {formatAgo(session.lastActivityUtc)}.</>}
           />
         );
@@ -579,7 +579,7 @@ function CentreState({
             title="Waiting for its scene"
             body={
               <>
-                This session was recorded in a version of the scene that was never uploaded. Export it from Unity with <span className="text-fg">MoodyBlues &gt; Export This Scene</span> and
+                This recording was made in a version of the scene that was never uploaded. Upload it from Unity with <span className="text-fg">MoodyBlues &gt; Export This Scene</span> and
                 the replay is built automatically.
                 <span className="mt-3 block break-all font-mono text-[11px] text-fg-3">Scene version {session.sceneHash}</span>
               </>
