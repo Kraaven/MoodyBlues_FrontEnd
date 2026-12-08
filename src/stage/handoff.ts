@@ -2,7 +2,8 @@ import type { MouseEvent } from 'react';
 import { create } from 'zustand';
 import { reducedMotion } from './support';
 import { liveCamera } from './rigState';
-import { useStage } from './store';
+import { loadStudio } from '../studio/studioChunk';
+import { useStage, type SceneRef } from './store';
 
 /** How long the project home takes to fade out (and back in). */
 export const HOME_FADE_MS = 220;
@@ -22,7 +23,9 @@ interface Handoff {
    * The scene version the camera is already framed on, while a recording of it is opening from the
    * project home. The studio keeps the camera where it is instead of framing the scene again.
    */
-  entering: string | null;
+  entering: SceneRef | null;
+  /** The scene version a recording or 3D view is opening on when it is not the backdrop's: the studio shows it at once, and the backdrop's scene is gone. */
+  target: SceneRef | null;
   chrome: Chrome;
   /** When the studio last closed (ms since the epoch), 0 for never; the page after it fades in. */
   closedAt: number;
@@ -35,7 +38,7 @@ interface Handoff {
  * routes, so what one wants of the other travels here: which scene the camera is already framed on,
  * whether the home's UI is out, how the studio's controls are moving.
  */
-export const useHandoff = create<Handoff>(() => ({ leaving: false, entering: null, chrome: 'still', closedAt: 0, reframe: false }));
+export const useHandoff = create<Handoff>(() => ({ leaving: false, entering: null, target: null, chrome: 'still', closedAt: 0, reframe: false }));
 
 /** Whether the studio closed a moment ago, so the page that replaces it eases in rather than cuts. */
 export function justClosed(): boolean {
@@ -50,35 +53,51 @@ export function isPlainClick(e: MouseEvent<HTMLElement>): boolean {
 }
 
 /**
- * Leaves the project home for a recording: the page fades out, the stage rises to full, and the
- * camera stops where it is (drift and parallax included, so it does not swing back to the plain
- * framing), then `go` navigates. Where the backdrop is not showing a framed scene (or motion is
- * reduced) there is nothing to carry over and `go` runs at once.
+ * Leaves the project home for a recording or a scene's 3D view: the page fades out, the stage rises
+ * to full, and the camera stops where it is (drift and parallax included, so it does not swing back to
+ * the plain framing), then `go` navigates. Navigation also waits for the studio's code (both chunks),
+ * so no fallback shows in between; when that is already loaded it waits only for the fade. Where the
+ * backdrop is not showing a framed scene (or motion is reduced) there is nothing to carry over and `go`
+ * runs as soon as the code is there. `target` is the scene version being opened: when it is not the one the
+ * backdrop shows, the stage fades out with the page and the studio brings the target in at once.
  */
-export function leaveHome(go: () => void): void {
+export function leaveHome(go: () => void, target: SceneRef | null = null): void {
   const stage = useStage.getState();
-  const framed = stage.view.backdrop && stage.view.scene && stage.framedKey === stage.view.scene.url ? stage.framedKey : null;
+  const shown = stage.view.backdrop && stage.view.scene ? stage.view.scene : null;
   const live = liveCamera();
-  if (!framed || !live || reducedMotion()) {
-    go();
+  const code = loadStudio().catch(() => undefined);
+  if (reducedMotion() || !shown) {
+    void code.then(go);
+    return;
+  }
+  const wait = Promise.all([code, new Promise((resolve) => setTimeout(resolve, HOME_FADE_MS))]);
+  if (target && target.url !== shown.url) {
+    // Another version: the backdrop's scene fades out with the page and is replaced on arrival; nothing of its framing carries over.
+    stage.setDim(0, HOME_FADE_MS);
+    useHandoff.setState({ leaving: true, target, chrome: 'held' });
+    void wait.then(go);
+    return;
+  }
+  if (stage.framedKey !== shown.url || !live) {
+    void code.then(go);
     return;
   }
   stage.setCameraPose({ position: live.position, target: live.target, fov: live.fov }, 0, false);
   stage.setDim(1, HOME_FADE_MS);
-  useHandoff.setState({ leaving: true, entering: framed, chrome: 'held' });
-  setTimeout(go, HOME_FADE_MS);
+  useHandoff.setState({ leaving: true, entering: shown, chrome: 'held' });
+  void wait.then(go);
 }
 
 /** Whether `url` is the scene a recording is opening on with the camera already framed for it. */
 export function holdsFraming(url: string): boolean {
-  return useHandoff.getState().entering === url;
+  return useHandoff.getState().entering?.url === url;
 }
 
 /** The opening flight has begun (or there is none): the controls come in, and the camera is the studio's own. */
 export function releaseEntry(): void {
   const { entering, chrome } = useHandoff.getState();
   if (entering === null && chrome !== 'held') return;
-  useHandoff.setState({ entering: null, chrome: chrome === 'held' ? 'in' : chrome });
+  useHandoff.setState({ entering: null, target: null, chrome: chrome === 'held' ? 'in' : chrome });
 }
 
 let settling: ReturnType<typeof setTimeout> | null = null;
@@ -96,7 +115,7 @@ export function studioOpen(): () => void {
     useHandoff.setState({ closedAt: Date.now(), reframe: true });
     settling = setTimeout(() => {
       settling = null;
-      useHandoff.setState({ entering: null, chrome: 'still' });
+      useHandoff.setState({ entering: null, target: null, chrome: 'still' });
     }, 0);
   };
 }

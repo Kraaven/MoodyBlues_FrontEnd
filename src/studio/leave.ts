@@ -7,7 +7,7 @@ import type { Playback } from './playback';
 import { useStudio } from './studioStore';
 
 /** How long the camera takes to fly back out to the whole scene (the controls slide away in 150ms, see tokens.css). */
-const LEAVE_FLY_MS = 900;
+const LEAVE_FLY_MS = 500;
 
 /**
  * Leaves a recording for the project home: playback stops, the controls slide back to their edges, and

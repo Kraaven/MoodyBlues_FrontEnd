@@ -2,21 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { FRAME_DIRECTION, framePose } from '../viewer/core/gltf';
-import { Ground } from '../viewer/core/Ground';
 import { TIERS, toneMappingFor } from '../viewer/core/look';
 import { SelectionOutline } from '../viewer/core/SelectionOutline';
 import { SelectionTint } from '../viewer/core/SelectionTint';
 import { ReplayPlayer } from '../viewer/replay/ReplayPlayer';
 import { useReplayBinding } from './binding';
-import { cloneScene } from '../stage/sceneAssets';
-import { applySceneLights, applyShadows, gridCell, prepareScene, useStagedScene } from '../stage/SceneContent';
-import { LookLights } from '../stage/SceneLights';
-import { effectiveLook, useEffectiveLook, useShadowsOn } from '../stage/lookState';
+import { REFRAME_MS, useDisplay } from '../stage/display';
+import { restoreRest, type RestPose } from '../stage/restPose';
+import { effectiveLook, useEffectiveLook } from '../stage/lookState';
 import { FrameCap, ShadowScheduler } from '../stage/pacing';
 import { useQuality } from '../stage/quality';
 import { reducedMotion } from '../stage/support';
 import { useRedraw } from '../stage/redraw';
-import { captureSnapshot } from '../stage/snapshotCapture';
 import { regionFill, useStage } from '../stage/store';
 import { CameraGizmos } from './CameraGizmos';
 import { gizmoDepth, listCameras } from './cameras';
@@ -37,14 +34,51 @@ function gameObjectOf(node: THREE.Object3D, root: THREE.Object3D): THREE.Object3
   return node;
 }
 
+/** A replay that has let go of the scene but whose changes are still on screen (the camera is still flying away). */
+let detaching: { timer: number; finish: () => void } | null = null;
+
+/** Finishes a waiting detach now (a new replay, or the scene, is about to take the copy over). */
+function finishDetach(): void {
+  if (!detaching) return;
+  window.clearTimeout(detaching.timer);
+  const { finish } = detaching;
+  detaching = null;
+  finish();
+}
+
 /**
- * The studio inside the Stage's canvas: one scene version, either as it was exported (inspection,
- * the cached master shown read only) or driven by a session's replay (a copy the replay animates).
- * Arriving from the scene page costs no second download; the scene cache already has it.
+ * Lets go of a replay: its clones are removed and every node of the display copy goes back to its rest
+ * state, after `delayMs` (the camera is still flying back to the whole scene, and the replay's last
+ * state stays on screen until it lands).
+ */
+function detachReplay(player: ReplayPlayer, rest: RestPose | null, delayMs: number, done: () => void): void {
+  const finish = () => {
+    player.dispose();
+    if (rest) restoreRest(rest);
+    done();
+  };
+  finishDetach();
+  if (delayMs <= 0) {
+    finish();
+    return;
+  }
+  detaching = {
+    timer: window.setTimeout(() => {
+      detaching = null;
+      finish();
+    }, delayMs),
+    finish,
+  };
+}
+
+/**
+ * The studio's part of the Stage's canvas: it attaches to the scene layer's display copy (see
+ * SceneLayer; the copy is never rebuilt for it) with the replay that drives it, the camera gizmos,
+ * the selection, picking, pacing, the opening and the view rig. Without a replay it is the scene as
+ * exported, for inspection. When the replay lets go, the copy is put back to its rest state.
  */
 export default function StudioContent() {
   const gl = useThree((s) => s.gl);
-  const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const controls = useThree((s) => s.controls) as { target: THREE.Vector3 } | null;
   const ref = useStage((s) => s.view.scene ?? null);
@@ -58,45 +92,43 @@ export default function StudioContent() {
   const focusCameraId = useStudio((s) => s.focusCameraId);
   const cameraMode = useStudio((s) => s.cameraMode);
   const introRequest = useStudio((s) => s.introRequest);
+  const root = useDisplay((s) => s.root);
+  const master = useDisplay((s) => s.master);
+  const bounds = useDisplay((s) => s.bounds);
   const [player, setPlayer] = useState<ReplayPlayer | null>(null);
   const { redraw, shadowsChanged } = useRedraw();
   const look = useEffectiveLook();
   const tier = useQuality((s) => s.tier);
   const selection = useQuality((s) => s.runtime.selection);
   const spec = TIERS[tier];
-  const shadows = useShadowsOn(settings.shadows);
   const mapper = toneMappingFor(look, useStage((s) => s.game?.moody.scene.post ?? null)).mapper;
 
-  const replaying = Boolean(replay && playback);
-  const pick = useCallback((master: THREE.Object3D) => (replaying ? cloneScene(master) : master), [replaying]);
-  const onReady = useCallback(
-    (root: THREE.Object3D, master: THREE.Object3D) => {
-      if (replay && playback) {
-        const created = new ReplayPlayer(root, replay);
-        created.setSceneLights(useStudio.getState().settings.sceneLights, effectiveLook());
-        playback.attach(created);
-        setPlayer(created);
-        useStudio.getState().attach({ root, master, renderer: gl, player: created });
-        return () => {
-          playback.attach(null);
-          created.dispose();
-          setPlayer(null);
-          useStudio.getState().attach(null);
-        };
-      }
-      useStudio.getState().attach({ root, master, renderer: gl, player: null });
-      // The first time a version is opened anywhere, keep a picture of it for the lists.
-      let alive = true;
-      if (ref) requestAnimationFrame(() => requestAnimationFrame(() => alive && void captureSnapshot(gl, scene, master, ref.hash)));
-      return () => {
-        alive = false;
-        useStudio.getState().attach(null);
-      };
-    },
-    [replay, playback, gl, scene, ref],
-  );
-  const prepare = useCallback((picked: THREE.Object3D) => prepareScene(picked, useStudio.getState().settings.shadows), []);
-  const { root, bounds } = useStagedScene(ref, { pick, prepare, onReady, variant: replaying ? replay : null });
+  // The copy takes the replay (if any) and the studio's state; it is the same copy the page's preview showed, never rebuilt.
+  useEffect(() => {
+    if (!root || !master) return;
+    finishDetach();
+    const saved = useDisplay.getState().rest;
+    const rest = saved?.nodes.has(root) ? saved : null;
+    let created: ReplayPlayer | null = null;
+    if (replay && playback) {
+      created = new ReplayPlayer(root, replay);
+      created.setSceneLights(useStudio.getState().settings.sceneLights, effectiveLook());
+      playback.attach(created);
+    }
+    setPlayer(created);
+    useStudio.getState().attach({ root, master, renderer: gl, player: created });
+    return () => {
+      useStudio.getState().attach(null);
+      setPlayer(null);
+      if (!created) return;
+      playback?.attach(null);
+      // Leaving for the project home flies the camera out first, so by now it has landed; the browser's Back has no such flight, and the page's
+      // backdrop glides the camera to the whole scene: the replay's state stays on screen until that has landed too.
+      const { chrome, reframe } = useHandoff.getState();
+      const glide = chrome !== 'out' && reframe && !reducedMotion();
+      detachReplay(created, rest, glide ? REFRAME_MS : 0, () => shadowsChanged());
+    };
+  }, [root, master, replay, playback, gl, shadowsChanged]);
 
   const cameras = useMemo(() => (root ? listCameras(root) : []), [root]);
   const cameraNodes = useRef(new Map<number, THREE.Object3D>());
@@ -125,19 +157,12 @@ export default function StudioContent() {
     };
   }, [playback, shadowsChanged]);
 
-  // Display settings. None of them change the scene's data.
+  // The scene layer applies the display settings to the copy; with a replay attached the lights are the replay's (some are driven by the recording).
   useEffect(() => {
-    if (!root) return;
-    applyShadows(root, shadows);
+    if (!player) return;
+    player.setSceneLights(settings.sceneLights, look);
     shadowsChanged();
-  }, [root, shadows, shadowsChanged]);
-
-  useEffect(() => {
-    if (!root) return;
-    if (player) player.setSceneLights(settings.sceneLights, look);
-    else applySceneLights(root, settings.sceneLights, look);
-    shadowsChanged();
-  }, [root, player, settings.sceneLights, look, shadowsChanged]);
+  }, [player, settings.sceneLights, look, shadowsChanged]);
 
   useEffect(() => {
     camera.fov = settings.fov;
@@ -285,17 +310,12 @@ export default function StudioContent() {
     };
   }, [root, player, surface, gl, camera]);
 
+  if (!bounds) return null;
   return (
     <>
-      <LookLights root={root} bounds={bounds} shadows={shadows} />
-      {bounds && (
-        <>
-          <Ground plan={bounds.ground} fadeDistance={Math.max(40, bounds.radius * 5)} cellSize={gridCell(bounds.radius)} grid={settings.grid} shadows={shadows} />
-          {settings.cameraGizmos && cameras.length > 0 && <CameraGizmos cameras={cameras} focusId={focusCameraId} hiddenId={cameraMode === 'firstPerson' ? focusCameraId : null} depth={gizmoSize} />}
-          {/* The outline pass renders the scene through a buffer every frame, so it exists only while something is selected, and never where the selection is a tint (the low tier, or once the governor gave the outline up). */}
-          {selected && (selection === 'tint' ? <SelectionTint object={selected} /> : <SelectionOutline object={selected} mapper={mapper} resolutionScale={spec.outlineScale} />)}
-        </>
-      )}
+      {settings.cameraGizmos && cameras.length > 0 && <CameraGizmos cameras={cameras} focusId={focusCameraId} hiddenId={cameraMode === 'firstPerson' ? focusCameraId : null} depth={gizmoSize} />}
+      {/* The outline pass renders the scene through a buffer every frame, so it exists only while something is selected, and never where the selection is a tint (the low tier, or once the governor gave the outline up). */}
+      {selected && (selection === 'tint' ? <SelectionTint object={selected} /> : <SelectionOutline object={selected} mapper={mapper} resolutionScale={spec.outlineScale} />)}
     </>
   );
 }

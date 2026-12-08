@@ -9,8 +9,8 @@ import { DEFAULT_VIEW_SETTINGS, type CameraMode, type ViewSettings } from './vie
  * What the 3D studio shares between the Stage (which holds the scene, takes the clicks and runs the
  * replay) and the windows (which list and describe it).
  *
- * `root` is what is on screen: the shared master graph when inspecting a scene version (read only),
- * or the replay's own copy of it when a session plays. Selection is by node; during a replay it is
+ * `root` is what is on screen: the Stage's display copy of the scene version (the replay animates it when a
+ * session plays), and `master` the shared graph it was cloned from, which is never changed. Selection is by node; during a replay it is
  * also kept by ObjectID, because the node behind an ID can change (a spawn appearing, a pooled clone
  * being reused).
  *

@@ -37,7 +37,7 @@ import { Playback } from './playback';
 import { isPlainClick, releaseEntry, studioOpen, useHandoff } from '../stage/handoff';
 import { StageNotice } from '../stage/StageNotice';
 import { StageSurface } from '../stage/StageSurface';
-import { idleView, useStage, type StageView } from '../stage/store';
+import { idleView, useStage, type SceneRef, type StageView } from '../stage/store';
 import { useStageRegion } from '../stage/useStageInset';
 import { useStageView } from '../stage/useStageView';
 import { Button, IconButton, LinkButton } from '../ui/Button';
@@ -193,9 +193,17 @@ export default function StudioPage() {
     () => (!sharedView && projectId && scene.data?.current ? sceneRefFor(source, scene.data.sceneId, scene.data.current.hash) : null),
     [sharedView, source, projectId, scene.data],
   );
+  const error = sharedView ? shared.error : (project.error ?? scene.error ?? session.error);
+  // The scene the Stage already shows (carried over from the project home, or the last one this page showed) stays on screen while the
+  // next one is looked up, so a recording opening or switching never empties the Stage; the studio's part attaches once its scene is known.
+  const held = useRef<SceneRef | null>(sharedView ? null : (useHandoff.getState().target ?? useHandoff.getState().entering));
+  useEffect(() => {
+    if (sceneRef) held.current = sceneRef;
+  }, [sceneRef]);
   let view: StageView = idleView('studio');
   if (sceneRef) view = { id: 'studio', content: 'studio', scene: sceneRef, control: 'free', dim: 1, durationMs: 900 };
   else if (waiting && fallbackRef) view = { id: 'studio', content: 'scene', scene: fallbackRef, control: 'free', idleOrbit: true, dim: 0.35 };
+  else if (held.current && !error) view = { id: 'studio', content: 'scene', scene: held.current, control: 'free', dim: 1, durationMs: 900 };
   useStageView(view);
   useStageRegion(region);
 
@@ -308,7 +316,6 @@ export default function StudioPage() {
     setTimeout(() => useStudio.getState().setIntroGate('open'), 0);
   }, []);
 
-  const error = sharedView ? shared.error : (project.error ?? scene.error ?? session.error);
   const showTimeline = hasSession;
   const timelineHeight = useElementHeight(timelineRef, showTimeline);
   const backHref = `/projects/${projectId}?scene=${encodeURIComponent(sceneId ?? '')}`;

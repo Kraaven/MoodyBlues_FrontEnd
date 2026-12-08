@@ -10,14 +10,16 @@ import type { Look } from '../viewer/core/look';
 import { warmUp } from '../viewer/core/warmup';
 import { inspectScene } from '../inspector/inspection';
 import { useStudio } from '../studio/studioStore';
-import { acquireScene, gameSceneOf, isAbortError } from './sceneAssets';
+import { acquireScene, cloneScene, gameSceneOf, isAbortError } from './sceneAssets';
+import { captureRest } from './restPose';
+import { REFRAME_MS, useDisplay } from './display';
 import { holdsFraming, takeReframe } from './handoff';
 import { LookLights } from './SceneLights';
 import { applyGameSun, effectiveLook, shadowsOn, useEffectiveLook, useShadowsOn } from './lookState';
 import { currentQualityTier } from './quality';
 import { useRedraw } from './redraw';
 import { captureSnapshot } from './snapshotCapture';
-import { needsFraming, regionFill, useStage, type SceneRef } from './store';
+import { needsFraming, regionFill, useStage } from './store';
 
 /** Where a loaded scene sits: its centre and size for lights and shadows, and how its floor is drawn. */
 export interface SceneBounds {
@@ -76,17 +78,6 @@ export function prepareScene(root: THREE.Object3D, shadows: boolean): void {
   if (game && look === 'game') applyGameSun(root, game, on, look, currentQualityTier());
 }
 
-/** Options for {@link useStagedScene}. */
-interface StagedSceneOptions {
-  /** What of the shared master to show (default all of it; a replay shows its own copy). */
-  pick?: (master: THREE.Object3D) => THREE.Object3D;
-  /** Settles the display settings on what was picked, before its shaders are built. */
-  prepare?: (root: THREE.Object3D) => void;
-  onReady?: (root: THREE.Object3D, master: THREE.Object3D) => (() => void) | void;
-  /** Changing this rebuilds what was picked (the replay a copy is made for) without downloading the scene again. */
-  variant?: unknown;
-}
-
 /** Resolves after the next frame, or 100 ms (a hidden tab draws none), whichever is first. */
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => {
@@ -98,35 +89,56 @@ function nextFrame(): Promise<void> {
   });
 }
 
-const identity = (master: THREE.Object3D) => master;
-
-/** An abort the hook did not cause (its own cleanup is the only thing that should abort a load) is retried this many times. */
+/** An abort the layer did not cause (its own cleanup is the only thing that should abort a load) is retried this many times. */
 const UNEXPECTED_ABORT_RETRIES = 1;
 const DOWNLOADING = 'Downloading the scene';
+/** A scene that was built while the Stage was dark (a new one, not the backdrop's) fades in over this long. */
+const FADE_IN_MS = 500;
+
+/** Flies the camera to the whole-scene framing of `root` as the part of the window in use asks for it. */
+function frameOn(root: THREE.Object3D, url: string, fov: number, durationMs: number): void {
+  const stage = useStage.getState();
+  const fill = regionFill(window.innerWidth, window.innerHeight, stage.inset);
+  const pose = framePose(root, fov, { direction: FRAME_DIRECTION, fill });
+  if (!pose) return;
+  stage.setCameraPose({ position: pose.position, target: pose.target }, durationMs);
+  stage.setFramedKey(url, fill);
+}
 
 /**
- * Loads a scene version through the shared cache, builds its shaders and uploads its textures while
- * it is still out of view, then adds `pick(master)` to the Stage and frames the camera on it when it
- * is new here (or the part of the window it is shown in changed a lot). Returns the root that was
- * added and its bounds, or null while loading.
+ * The one scene layer, mounted while the Stage shows a scene (a page's preview or backdrop) or the
+ * studio, and never remounted when one turns into the other. It loads a scene version through the
+ * shared cache, makes its own display copy (`cloneScene(master)`, so the master is never touched),
+ * builds its shaders and uploads its textures while it is still out of view, adds it, lights it,
+ * lays its floor and frames the camera on it when it is new here. What differs between a preview and
+ * the studio (shadows, scene lights, the grid) is applied to that same copy in place. A page with
+ * the same scene version as the layer shows therefore never unloads or reloads it; a different
+ * version replaces it at once (the old one is removed the moment the view asks for the new one).
  *
- * Two effects with separate lifetimes: the first holds the shared master (keyed by the scene's URL
- * and the retry attempt only), the second shows what is picked from it and re-runs when `variant`
- * changes. The replay arriving mid-download therefore never releases the download's lease.
+ * Two effects with separate lifetimes: the first holds the shared master (keyed by the scene's URL and
+ * the retry attempt only), the second builds and shows the copy.
  */
-export function useStagedScene(
-  ref: SceneRef | null,
-  { pick = identity, prepare, onReady, variant = null }: StagedSceneOptions = {},
-): { root: THREE.Object3D | null; bounds: SceneBounds | null } {
+export function SceneLayer() {
   const gl = useThree((s) => s.gl);
   const scene = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   const invalidate = useThree((s) => s.invalidate);
   const attempt = useStage((s) => s.scene.attempt);
+  const ref = useStage((s) => s.view.scene ?? null);
+  const studio = useStage((s) => s.view.content === 'studio');
+  const backdrop = useStage((s) => Boolean(s.view.backdrop));
+  const settings = useStudio((s) => s.settings);
+  const player = useStudio((s) => s.player);
+  const look = useEffectiveLook();
+  const shadows = useShadowsOn(studio ? settings.shadows : true);
+  const { shadowsChanged } = useRedraw();
+  const root = useDisplay((s) => s.root);
+  const bounds = useDisplay((s) => s.bounds);
+  const displayed = useDisplay((s) => s.url);
   // Tagged with what it was loaded for: after the URL changes, one render still holds the previous master.
   const [loaded, setLoaded] = useState<{ url: string; attempt: number; root: THREE.Object3D } | null>(null);
-  const [state, setState] = useState<{ root: THREE.Object3D | null; bounds: SceneBounds | null }>({ root: null, bounds: null });
   const url = ref?.url;
+  const hash = ref?.hash;
 
   // The shared master: downloaded (or taken from the cache) once per URL and attempt.
   useEffect(() => {
@@ -134,6 +146,8 @@ export function useStagedScene(
     const stage = useStage.getState();
     stage.setSceneState({ status: 'loading', error: null });
     stage.setLoading('scene', { label: DOWNLOADING, received: 0, total: null });
+    // A scene that is not the backdrop's (a recording of another version) is shown only once it is built, and fades in framed.
+    if (!stage.view.backdrop && stage.pose.dim !== 0) stage.setDim(0, 0);
 
     let alive = true;
     let lease: ReturnType<typeof acquireScene> | null = null;
@@ -141,8 +155,8 @@ export function useStagedScene(
       const current = acquireScene(gl, url, (received, total) => useStage.getState().setLoading('scene', { label: DOWNLOADING, received, total }));
       lease = current;
       current.promise.then(
-        (root) => {
-          if (alive) setLoaded({ url, attempt, root });
+        (master) => {
+          if (alive) setLoaded({ url, attempt, root: master });
         },
         (err: unknown) => {
           if (!alive) return;
@@ -170,13 +184,12 @@ export function useStagedScene(
 
   const master = loaded && loaded.url === url && loaded.attempt === attempt ? loaded : null;
 
-  // What is shown of the master: picked, prepared, warmed up, then added. Re-runs for a new variant.
+  // The display copy: made, prepared, warmed up, then added. Re-runs only for another scene version.
   useEffect(() => {
     if (!url || !master) return;
     const masterRoot = master.root;
     let alive = true;
     let mounted: THREE.Object3D | null = null;
-    let teardown: (() => void) | void;
     let stopTrees: (() => void) | null = null;
     const perspective = camera as THREE.PerspectiveCamera;
 
@@ -190,29 +203,27 @@ export function useStagedScene(
         await nextFrame();
         if (!alive) return;
       }
-      const root = pick(masterRoot);
-      prepare?.(root);
+      const copy = cloneScene(masterRoot);
+      const rest = captureRest(copy);
+      const inStudio = useStage.getState().view.content === 'studio';
+      prepareScene(copy, inStudio ? useStudio.getState().settings.shadows : true);
       useStage.getState().setLoading('scene', { label: 'Preparing the scene', received: 0, total: null });
-      await warmUp(gl, root, perspective, scene, () => alive);
+      await warmUp(gl, copy, perspective, scene, () => alive);
       if (!alive) return;
 
-      scene.add(root);
-      mounted = root;
-      const bounds = measureScene(root);
-      useStage.getState().setSceneRadius(bounds.radius);
-      const fill = regionFill(window.innerWidth, window.innerHeight, useStage.getState().inset);
-      const pose = framePose(root, perspective.fov, { direction: FRAME_DIRECTION, fill });
+      scene.add(copy);
+      mounted = copy;
+      const measured = measureScene(copy);
+      useStage.getState().setSceneRadius(measured.radius);
+      const stage = useStage.getState();
+      const fill = regionFill(window.innerWidth, window.innerHeight, stage.inset);
       // A recording opening from the project home keeps the camera where it is (already framed on this
       // version); a backdrop that follows the studio flies back to the whole-scene framing.
-      const back = Boolean(useStage.getState().view.backdrop) && takeReframe();
-      if (pose && !holdsFraming(url) && (back || needsFraming(url, fill))) {
-        useStage.getState().setCameraPose({ position: pose.position, target: pose.target }, 1000);
-        useStage.getState().setFramedKey(url, fill);
-      }
-      teardown = onReady?.(root, masterRoot);
-      if (!useStage.getState().summaries[url]) {
+      const back = Boolean(stage.view.backdrop) && takeReframe();
+      if (!holdsFraming(url) && (back || needsFraming(url, fill))) frameOn(copy, url, perspective.fov, stage.view.backdrop ? REFRAME_MS : 0);
+      if (!stage.summaries[url]) {
         const found = inspectScene(masterRoot);
-        useStage.getState().setSummary({
+        stage.setSummary({
           key: url,
           nodes: found.nodeCount,
           meshes: found.meshCount,
@@ -222,10 +233,12 @@ export function useStagedScene(
           vertices: found.vertexCount,
         });
       }
-      setState({ root, bounds });
+      useDisplay.setState({ url, root: copy, master: masterRoot, bounds: measured, rest });
       useStage.getState().setReadyScene(url);
       useStage.getState().setSceneState({ status: 'ready' });
       useStage.getState().setLoading('scene', null);
+      // Built while dark: now it appears, already framed.
+      if (!useStage.getState().view.backdrop && useStage.getState().pose.dim === 0) useStage.getState().setDim(useStage.getState().view.dim ?? 1, FADE_IN_MS);
       gl.shadowMap.needsUpdate = true;
       invalidate();
       // The raycast trees are built once the scene has had its first frame, in idle time; a click that comes sooner builds the one it needs.
@@ -241,62 +254,63 @@ export function useStagedScene(
     return () => {
       alive = false;
       stopTrees?.();
-      teardown?.();
-      if (mounted) scene.remove(mounted);
+      if (mounted) {
+        scene.remove(mounted);
+        mounted.traverse((node) => (node as THREE.SkinnedMesh).skeleton?.dispose());
+      }
       useStage.getState().setSceneRadius(0);
       useStage.getState().setReadyScene(null);
-      setState({ root: null, bounds: null });
+      useDisplay.setState({ url: null, root: null, master: null, bounds: null, rest: null });
       invalidate();
     };
-    // `pick`, `prepare` and `onReady` are expected to be stable for one scene; the master and variant drive this.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, master, gl, scene, camera, variant]);
+  }, [url, master, gl, scene, camera, invalidate]);
 
-  return state;
-}
+  // The page behind the studio asking for the whole scene again (the browser's Back, or the studio's own after its fly-back): the same copy, no rebuild.
+  useEffect(() => {
+    if (!backdrop || !root || !url || displayed !== url || !takeReframe()) return;
+    frameOn(root, url, (camera as THREE.PerspectiveCamera).fov, REFRAME_MS);
+  }, [backdrop, root, url, displayed, camera]);
 
-/**
- * A scene version on its own, as a page preview shows it: the shared master graph (never changed),
- * lit and on its floor, and one snapshot of it kept for the lists.
- */
-export function SceneContent() {
-  const gl = useThree((s) => s.gl);
-  const scene = useThree((s) => s.scene);
-  const ref = useStage((s) => s.view.scene ?? null);
-  const sceneLights = useStudio((s) => s.settings.sceneLights);
-  const look = useEffectiveLook();
-  const shadows = useShadowsOn(true);
-  const { shadowsChanged } = useRedraw();
-  const { root, bounds } = useStagedScene(ref, { prepare: prepareForPreview });
-
+  // Display settings, applied to the copy in place. None of them change the scene's data.
   useEffect(() => {
     if (!root) return;
-    applySceneLights(root, sceneLights, look);
     applyShadows(root, shadows);
     shadowsChanged();
-  }, [root, sceneLights, look, shadows, shadowsChanged]);
+  }, [root, shadows, shadowsChanged]);
 
+  // While a replay is attached it owns the lights (some are driven by the recording); see StudioContent.
   useEffect(() => {
-    if (!root || !ref) return;
+    if (!root || player) return;
+    applySceneLights(root, settings.sceneLights, look);
+    shadowsChanged();
+  }, [root, player, settings.sceneLights, look, shadowsChanged]);
+
+  // The first time a version is shown anywhere, keep a picture of it for the lists (of the master, as exported: not while a replay moves things).
+  useEffect(() => {
+    if (!root || !hash) return;
     shadowsChanged();
     let alive = true;
     // Two frames later the scene has been drawn once, so the capture is not of a half-built view.
-    requestAnimationFrame(() => requestAnimationFrame(() => alive && void captureSnapshot(gl, scene, root, ref.hash)));
+    requestAnimationFrame(() => requestAnimationFrame(() => alive && !useStudio.getState().player && void captureSnapshot(gl, scene, useDisplay.getState().master ?? root, hash)));
     return () => {
       alive = false;
     };
-  }, [root, ref, gl, scene, shadowsChanged]);
+  }, [root, hash, gl, scene, shadowsChanged]);
 
   return (
     <>
       <LookLights root={root} bounds={bounds} shadows={shadows} />
-      {bounds && <Ground plan={bounds.ground} fadeDistance={Math.max(40, bounds.radius * 5)} cellSize={gridCell(bounds.radius)} />}
+      {bounds && (
+        <Ground
+          plan={bounds.ground}
+          fadeDistance={Math.max(40, bounds.radius * 5)}
+          cellSize={gridCell(bounds.radius)}
+          grid={studio ? settings.grid : true}
+          shadows={studio ? shadows : true}
+        />
+      )}
     </>
   );
-}
-
-function prepareForPreview(root: THREE.Object3D): void {
-  prepareScene(root, true);
 }
 
 /** A grid cell size that reads at the scene's scale: 1 m for a room, 10 m for a town. */

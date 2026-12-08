@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Download, Hourglass, Layers, MoreHorizontal, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import { errorText } from '../../api/client';
 import { sceneFilePath, saveDownload, useDeleteScene, useRenameScene, useScene, useSessions } from '../../api/queries';
 import type { ProjectDetail, ProjectScene, SceneDetail, SessionSummary } from '../../api/types';
+import { isPlainClick, leaveHome } from '../../stage/handoff';
 import { Panel } from '../../shell/WorkspaceLayout';
 import { Button, IconButton, LinkButton } from '../../ui/Button';
 import { versionLabel, VersionStatus } from '../../ui/Chip';
@@ -70,6 +71,15 @@ function SceneRow({
   const base = `/projects/${project.id}/scenes/${encodeURIComponent(scene.sceneId)}`;
   const recordings = full ? (full.current?.sessionCount ?? 0) + full.archived.reduce((n, v) => n + v.sessionCount, 0) + full.awaitingSceneSessionCount : null;
 
+  // The version "Open in 3D" shows is the current one; the backdrop shows the latest ready one.
+  const target = scene.latestHash ? { url: sceneFilePath(project.id, scene.sceneId, scene.latestHash), hash: scene.latestHash } : null;
+  // A plain click fades the page and carries the Stage's scene over; a new tab or a modified click is the browser's.
+  const openIn3D = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (!isPlainClick(e)) return;
+    e.preventDefault();
+    leaveHome(() => navigate(`${base}/view`), target);
+  };
+
   const download = async () => {
     if (!full?.current) return;
     try {
@@ -119,7 +129,7 @@ function SceneRow({
           )}
         </div>
         <div className="relative z-10 flex shrink-0 items-center gap-1">
-          <LinkButton to={`${base}/view`} variant="ghost" size="sm" className="hidden sm:inline-flex">
+          <LinkButton to={`${base}/view`} variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={openIn3D}>
             Open in 3D
           </LinkButton>
           <Menu
@@ -129,7 +139,7 @@ function SceneRow({
               </IconButton>
             }
             items={[
-              { label: 'Open in 3D', onSelect: () => navigate(`${base}/view`) },
+              { label: 'Open in 3D', onSelect: () => leaveHome(() => navigate(`${base}/view`), target) },
               { label: 'Rename', icon: Pencil, separated: true, disabled: !full, onSelect: () => setRenaming(true) },
               { label: 'Copy scene GUID', icon: Copy, onSelect: () => void copyGuid() },
               { label: 'Download .glb', icon: Download, disabled: !full?.current, onSelect: () => void download() },

@@ -8,7 +8,8 @@ import { cn } from '../ui/cn';
 import { CameraRig } from './CameraRig';
 import { DemoScene } from './DemoScene';
 import { LookRig } from './LookRig';
-import { SceneContent } from './SceneContent';
+import { SceneLayer } from './SceneContent';
+import { loadStudioContent } from '../studio/studioChunk';
 import { STUDIO_EXPOSURE, TIERS } from '../viewer/core/look';
 import { persistProfile, useQuality } from './quality';
 import { QualityGovernor } from './qualityGovernor';
@@ -18,7 +19,7 @@ import { DEFAULT_CAMERA, useStage } from './store';
 import { reducedMotion, webglSupported } from './support';
 
 // The studio (inspection and replay) loads only when a scene is opened in 3D.
-const StudioContent = lazy(() => import('../studio/StudioContent'));
+const StudioContent = lazy(loadStudioContent);
 // Debug toggles load only while the studio's Debug window is open.
 const DebugEffects = lazy(() => import('../debug/DebugEffects'));
 
@@ -172,12 +173,18 @@ function QualityMonitor() {
 function Content() {
   const content = useStage((s) => s.view.content);
   if (content === 'demo') return <DemoScene />;
-  if (content === 'scene') return <SceneContent />;
-  if (content === 'studio') {
+  if (content === 'scene' || content === 'studio') {
+    // One scene layer for both: going from a page's scene to the studio (or back) adds and removes only the studio's part,
+    // never the scene. Keep this element in the same place in both cases so React keeps it.
     return (
-      <Suspense fallback={null}>
-        <StudioContent />
-      </Suspense>
+      <>
+        <SceneLayer />
+        {content === 'studio' && (
+          <Suspense fallback={null}>
+            <StudioContent />
+          </Suspense>
+        )}
+      </>
     );
   }
   return null;

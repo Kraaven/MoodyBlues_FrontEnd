@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, MoreHorizontal, Pin, PinOff, RotateCw, Share2, StickyNote, Trash2, TriangleAlert, X } from 'lucide-react';
 import { errorText } from '../../api/client';
-import { useBulkDeleteSessions, useDeleteSession, useRecompileSession, useSession, useSetPinned } from '../../api/queries';
+import { sceneFilePath, useBulkDeleteSessions, useScene, useDeleteSession, useRecompileSession, useSession, useSetPinned } from '../../api/queries';
 import type { ProjectSessionItem } from '../../api/types';
 import { ShareDialog } from '../../share/ShareDialog';
 import { isPlainClick, leaveHome } from '../../stage/handoff';
@@ -347,11 +347,15 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
   const href = `/projects/${projectId}/scenes/${encodeURIComponent(s.sceneId)}/sessions/${encodeURIComponent(s.id)}`;
   const meta = metadataLine(s.metadata);
   const handle = sessionHandle(s.id);
+  // The version it was recorded in, from the scene's own detail (the list carries only its number); unknown until that has loaded.
+  const scene = useScene(projectId, s.sceneId).data;
+  const hash = s.sceneVersion === null || !scene ? undefined : [scene.current, ...scene.archived].find((v) => v?.version === s.sceneVersion)?.hash;
+  const target = hash ? { url: sceneFilePath(projectId, s.sceneId, hash), hash } : null;
   // A plain click opens the recording through the home's exit (the page fades, the camera holds); anything else is an ordinary link.
   const open = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!isPlainClick(e)) return;
     e.preventDefault();
-    leaveHome(() => navigate(href));
+    leaveHome(() => navigate(href), target);
   };
   return (
     <li className={cn(grid, 'group relative px-3 py-3 text-[14px] transition-colors duration-[140ms] focus-within:bg-ink-3/60 hover:bg-ink-3/60 md:px-[18px]', chosen && 'bg-accent/8')}>
