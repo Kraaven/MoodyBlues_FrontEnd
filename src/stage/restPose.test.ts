@@ -42,4 +42,23 @@ describe('restPose', () => {
     expect(root.children).toEqual([a, b, c, light]);
     expect(light.visible).toBe(false);
   });
+
+  it('never touches the root: it stays in the scene it was added to after the capture', () => {
+    const { root, a, b, c, light } = scene();
+    const rest = captureRest(root);
+    const stage = new THREE.Scene();
+    stage.add(root);
+    root.position.set(5, 5, 5);
+    root.visible = false;
+    b.removeFromParent();
+    a.add(b);
+    b.position.set(7, 7, 7);
+    restoreRest(rest);
+    expect(root.parent).toBe(stage);
+    expect(root.position.toArray()).toEqual([5, 5, 5]);
+    expect(root.visible).toBe(false);
+    expect(b.parent).toBe(root);
+    expect(b.position.toArray()).toEqual([0, 0, 0]);
+    expect(root.children).toEqual([a, b, c, light]);
+  });
 });

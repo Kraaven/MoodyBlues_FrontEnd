@@ -51,7 +51,8 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>();
-const MAX_IDLE = 2;
+/** Built scenes kept in memory with nobody holding them, so flipping between a few versions is instant. */
+const MAX_IDLE = 3;
 
 interface SceneLease {
   /** Resolves to the shared master graph. Rejects with an AbortError if released first. */

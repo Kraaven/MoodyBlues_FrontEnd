@@ -18,6 +18,8 @@ interface CameraPose {
 export interface SceneRef {
   url: string;
   hash: string;
+  /** The scene this is a version of, when the caller knows it; two versions of the same scene keep the camera where it is when the backdrop swaps between them. */
+  sceneId?: string;
 }
 
 /** What a view asks of the Stage. */

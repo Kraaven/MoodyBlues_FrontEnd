@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, MoreHorizontal, Pin, PinOff, RotateCw, Share2, StickyNote, Trash2, TriangleAlert, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, MoreHorizontal, Pin, PinOff, Share2, StickyNote, Trash2, TriangleAlert, X } from 'lucide-react';
 import { errorText } from '../../api/client';
-import { sceneFilePath, useBulkDeleteSessions, useScene, useDeleteSession, useRecompileSession, useSession, useSetPinned } from '../../api/queries';
+import { useBulkDeleteSessions, useDeleteSession, useSession, useSetPinned } from '../../api/queries';
 import type { ProjectSessionItem } from '../../api/types';
 import { ShareDialog } from '../../share/ShareDialog';
 import { isPlainClick, leaveHome } from '../../stage/handoff';
+import type { SceneRef } from '../../stage/store';
 import { Panel } from '../../shell/WorkspaceLayout';
 import { Button, IconButton } from '../../ui/Button';
-import { SessionStatusLabel, Tag, versionLabel } from '../../ui/Chip';
+import { Tag } from '../../ui/Chip';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { Menu } from '../../ui/Menu';
 import { SelectField } from '../../ui/SelectField';
@@ -27,7 +28,6 @@ import {
   naturalDir,
   PAGE_SIZE,
   RECORDING_SORTS,
-  RECORDING_STATUSES,
   sortBy,
   type RecordingSort,
   type RecordingsFilter,
@@ -36,48 +36,25 @@ import {
 const SORT_LABEL: Record<RecordingSort, string> = {
   created: 'Captured',
   duration: 'Duration',
-  status: 'Status',
-  scene: 'Scene',
   warnings: 'Warnings',
   errors: 'Errors',
   label: 'Label',
   build: 'Build',
 };
 
-const STATUS_LABEL: Record<string, string> = { Compiling: 'Building', WaitingForScene: 'Waiting for scene' };
-
-const grid = 'grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-x-3 md:grid-cols-[28px_minmax(240px,1.7fr)_minmax(110px,1fr)_minmax(110px,0.9fr)_84px_70px_128px_36px] md:items-center md:gap-x-5';
+const grid = 'grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-x-3 md:grid-cols-[28px_minmax(240px,1.7fr)_minmax(110px,0.9fr)_84px_70px_128px_36px] md:items-center md:gap-x-5';
 
 export function Filters({
   filter,
   update,
   clear,
-  scenes,
 }: {
   filter: RecordingsFilter;
   update: (patch: Partial<RecordingsFilter>) => void;
   clear: () => void;
-  scenes: { value: string; label: string }[];
 }) {
   return (
     <form role="search" aria-label="Filter recordings" onSubmit={(e) => e.preventDefault()} className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <DebouncedField
-          className="col-span-2 md:col-span-2"
-          label="Search"
-          type="search"
-          placeholder="Label, build, platform, scene or tag"
-          value={filter.search}
-          onCommit={(search) => update({ search })}
-        />
-        <SelectField label="Scene" value={filter.sceneId} onChange={(sceneId) => update({ sceneId })} options={[{ value: '', label: 'All scenes' }, ...scenes]} />
-        <SelectField
-          label="Status"
-          value={filter.status}
-          onChange={(status) => update({ status: status as RecordingsFilter['status'] })}
-          options={[{ value: '', label: 'Any status' }, ...RECORDING_STATUSES.map((s) => ({ value: s, label: STATUS_LABEL[s] ?? s }))]}
-        />
-      </div>
       <details className="group" open={Boolean(filter.from || filter.to || filter.minDuration || filter.maxDuration || filter.shared || filter.tag || filter.hasIssues) || undefined}>
         <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 rounded-[var(--radius-control)] py-1 text-[13px] text-fg-2 transition-colors hover:text-fg [&::-webkit-details-marker]:hidden">
           More filters
@@ -147,6 +124,7 @@ export function Results({
   total,
   pages,
   stale,
+  target,
   refreshError,
   live,
   update,
@@ -158,6 +136,8 @@ export function Results({
   total: number;
   pages: number;
   stale: boolean;
+  /** Where opening a recording takes the Stage's scene: the shown version, shared by every row. */
+  target: SceneRef | null;
   refreshError: string | null;
   live: boolean;
   update: (patch: Partial<RecordingsFilter>) => void;
@@ -256,7 +236,7 @@ export function Results({
           className="mt-0.5 h-[18px] w-[18px] cursor-pointer accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />
         {chosen.length > 0 ? (
-          <div className="col-span-1 flex flex-wrap items-center gap-3 md:col-span-6">
+          <div className="col-span-1 flex flex-wrap items-center gap-3 md:col-span-5">
             <span role="status" className="tabular text-[13px] text-fg">
               {chosen.length} selected
             </span>
@@ -271,7 +251,6 @@ export function Results({
         ) : (
           <>
             <span className="hidden gap-3 md:flex">{sortButton('label', 'Recording')}</span>
-            <span className="hidden md:block">{sortButton('scene', 'Scene')}</span>
             <span className="hidden md:block">{sortButton('build', 'Build')}</span>
             <span className="hidden md:block">{sortButton('errors', 'Logs')}</span>
             <span className="hidden md:block">{sortButton('duration', 'Duration')}</span>
@@ -284,7 +263,7 @@ export function Results({
       <Panel className="overflow-hidden">
       <ul aria-label="Recordings" className="divide-y divide-rule">
         {items.map((s) => (
-          <Row key={s.id} item={s} projectId={projectId} chosen={selected.has(s.id)} onToggle={() => toggle(s.id)} onTag={(tag) => update({ tag })} />
+          <Row key={s.id} item={s} projectId={projectId} target={target} chosen={selected.has(s.id)} onToggle={() => toggle(s.id)} onTag={(tag) => update({ tag })} />
         ))}
       </ul>
       </Panel>
@@ -335,9 +314,8 @@ export function Results({
   );
 }
 
-function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSessionItem; projectId: string; chosen: boolean; onToggle: () => void; onTag: (tag: string) => void }) {
+function Row({ item: s, projectId, target, chosen, onToggle, onTag }: { item: ProjectSessionItem; projectId: string; target: SceneRef | null; chosen: boolean; onToggle: () => void; onTag: (tag: string) => void }) {
   const notify = useToast();
-  const recompile = useRecompileSession();
   const remove = useDeleteSession();
   const setPinned = useSetPinned();
   const [sharing, setSharing] = useState(false);
@@ -347,10 +325,6 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
   const href = `/projects/${projectId}/scenes/${encodeURIComponent(s.sceneId)}/sessions/${encodeURIComponent(s.id)}`;
   const meta = metadataLine(s.metadata);
   const handle = sessionHandle(s.id);
-  // The version it was recorded in, from the scene's own detail (the list carries only its number); unknown until that has loaded.
-  const scene = useScene(projectId, s.sceneId).data;
-  const hash = s.sceneVersion === null || !scene ? undefined : [scene.current, ...scene.archived].find((v) => v?.version === s.sceneVersion)?.hash;
-  const target = hash ? { url: sceneFilePath(projectId, s.sceneId, hash), hash } : null;
   // A plain click opens the recording through the home's exit (the page fades, the camera holds); anything else is an ordinary link.
   const open = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!isPlainClick(e)) return;
@@ -369,7 +343,7 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
       <div className="min-w-0">
         <Link to={href} onClick={open} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset">
           <span className="tabular font-mono text-[12px] text-fg-3 transition-colors group-hover:text-accent">{handle}</span>
-          <SessionStatusLabel status={s.status} />
+          {s.status === 'Recording' && <span role="img" aria-label="Recording now" className="h-1.5 w-1.5 shrink-0 rounded-full bg-live animate-pulse-live motion-reduce:animate-none" />}
           {s.isPublic && <Tag tone="accent">Public</Tag>}
           {s.pinned && <Tag>Kept</Tag>}
           {note?.kind === 'deletes' && <span className={cn('text-[12px]', note.soon ? 'text-caution' : 'text-fg-3')}>{note.text}</span>}
@@ -386,11 +360,6 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
             </Tooltip>
           )}
         </Link>
-        {s.status === 'Failed' && s.errorMessage && (
-          <p className="mt-1 truncate text-[12px] text-danger" title={s.errorMessage}>
-            {s.errorMessage}
-          </p>
-        )}
         {(s.metadata.label || s.metadata.tags.length > 0) && (
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
             <SessionLabel metadata={s.metadata} />
@@ -398,16 +367,9 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
           </div>
         )}
         <p className="mt-1 truncate text-[12px] text-fg-3 md:hidden">
-          {s.sceneName}
-          {s.sceneVersion !== null && ` ${versionLabel(s.sceneVersion)}`}
-          {meta && ` · ${meta}`} · {s.durationSeconds > 0 ? formatDuration(s.durationSeconds) : 'no length'} · {formatCaptured(s.createdAtUtc)}
+          {meta && `${meta} · `}
+          {s.durationSeconds > 0 ? formatDuration(s.durationSeconds) : 'no length'} · {formatCaptured(s.createdAtUtc)}
         </p>
-      </div>
-      <div className="hidden min-w-0 md:block">
-        <p className="truncate text-fg" title={s.sceneName}>
-          {s.sceneName}
-        </p>
-        <p className="text-[12px] text-fg-3">{s.sceneVersion !== null ? versionLabel(s.sceneVersion) : 'not uploaded'}</p>
       </div>
       <div className="hidden min-w-0 md:block">
         <p className="truncate text-fg-2" title={s.metadata.buildVersion ?? undefined}>
@@ -452,16 +414,6 @@ function Row({ item: s, projectId, chosen, onToggle, onTag }: { item: ProjectSes
                   { onSuccess: (pin) => notify(pin.pinned ? 'Kept. This recording is not deleted automatically.' : 'No longer kept.'), onError: (err) => notify(errorText(err), 'error') },
                 ),
             },
-            // Only a build that failed can be rebuilt; a good replay is never rebuilt from here.
-            ...(s.status === 'Failed'
-              ? [
-                  {
-                    label: 'Rebuild replay',
-                    icon: RotateCw,
-                    onSelect: () => recompile.mutate(s.id, { onSuccess: () => notify('Rebuilding the replay.'), onError: (err) => notify(errorText(err), 'error') }),
-                  },
-                ]
-              : []),
             { label: 'Delete recording', icon: Trash2, danger: true, separated: true, onSelect: () => setDeleting(true) },
           ]}
         />

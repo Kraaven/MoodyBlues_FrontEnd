@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
 import { Navigate, useParams } from 'react-router-dom';
-import { useOnboarding, useProject, useProjectSessions } from '../../api/queries';
+import { useOnboarding, useProject, useProjectSessions, useScene } from '../../api/queries';
 import { formatAgo } from '../../lib/format';
 import { useWindowTitle } from '../../lib/useWindowTitle';
 import { currentStepIndex, isOnboardingComplete, onboardingSteps, type OnboardingStep, type OnboardingStepId } from '../../shell/onboarding';
@@ -9,7 +9,7 @@ import { KeyBlock, keyCopy } from '../../shell/projectKeys';
 import { Button, LinkButton } from '../../ui/Button';
 import { cn } from '../../ui/cn';
 import { ErrorState, Skeleton } from '../../ui/States';
-import { DEFAULT_FILTER } from '../project/recordingsFilter';
+import { DEFAULT_FILTER, defaultVersion } from '../project/recordingsFilter';
 import { SetupFrame } from './SetupFrame';
 
 const TITLES: Record<OnboardingStepId, string> = {
@@ -139,7 +139,12 @@ function StepBody({ id, project }: { id: OnboardingStepId; project: NonNullable<
 
 /** The end of the flow: a way into the newest recording, which is the one just made. */
 function Finished({ projectId }: { projectId: string }) {
-  const newest = useProjectSessions(projectId, DEFAULT_FILTER).data?.items[0];
+  // The recordings list is per scene and version: the first recording is in the most recently updated scene's current version.
+  const project = useProject(projectId).data;
+  const sceneId = project?.scenes.reduce((a, b) => (b.updatedAtUtc > a.updatedAtUtc ? b : a))?.sceneId;
+  const scene = useScene(projectId, sceneId).data;
+  const filter = { ...DEFAULT_FILTER, sceneId: sceneId ?? '', version: scene ? defaultVersion(scene) : '' };
+  const newest = useProjectSessions(projectId, filter, scene).data?.items[0];
   const watch = newest ? `/projects/${projectId}/scenes/${encodeURIComponent(newest.sceneId)}/sessions/${encodeURIComponent(newest.id)}` : null;
 
   return (

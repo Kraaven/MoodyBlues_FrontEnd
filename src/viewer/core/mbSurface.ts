@@ -215,11 +215,13 @@ export class MbSurface {
   /**
    * Shows the scene with `look`: the game's own shading (defines, dithering, lightmaps), or the
    * materials as the file has them. Only materials whose program changes are marked for update.
+   * `writeAmbient` false leaves the shared ambient cube alone, for a scene being prepared out of view
+   * while another one is still on screen (the cube is written when this one takes over).
    */
-  setLook(look: Look): void {
+  setLook(look: Look, writeAmbient = true): void {
     if (this.disposed) return;
     const game = look === 'game';
-    if (game) {
+    if (game && writeAmbient) {
       this.loaded.scene.ambientCube.forEach((c, i) => ambientCubeUniform.value[i].set(c[0], c[1], c[2]));
     }
     if (this.look === look) return;

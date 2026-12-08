@@ -59,7 +59,7 @@ export function isPlainClick(e: MouseEvent<HTMLElement>): boolean {
  * so no fallback shows in between; when that is already loaded it waits only for the fade. Where the
  * backdrop is not showing a framed scene (or motion is reduced) there is nothing to carry over and `go`
  * runs as soon as the code is there. `target` is the scene version being opened: when it is not the one the
- * backdrop shows, the stage fades out with the page and the studio brings the target in at once.
+ * backdrop shows (or the backdrop has not finished swapping to it), the stage fades out with the page and the studio brings the target in at once.
  */
 export function leaveHome(go: () => void, target: SceneRef | null = null): void {
   const stage = useStage.getState();
@@ -71,10 +71,12 @@ export function leaveHome(go: () => void, target: SceneRef | null = null): void 
     return;
   }
   const wait = Promise.all([code, new Promise((resolve) => setTimeout(resolve, HOME_FADE_MS))]);
-  if (target && target.url !== shown.url) {
+  // The backdrop is still swapping to its view's version: what is on screen is the one before, so nothing of its framing is the target's.
+  const pending = stage.readyScene !== shown.url;
+  if (pending || (target && target.url !== shown.url)) {
     // Another version: the backdrop's scene fades out with the page and is replaced on arrival; nothing of its framing carries over.
     stage.setDim(0, HOME_FADE_MS);
-    useHandoff.setState({ leaving: true, target, chrome: 'held' });
+    useHandoff.setState({ leaving: true, target: target ?? shown, chrome: 'held' });
     void wait.then(go);
     return;
   }

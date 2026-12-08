@@ -96,10 +96,10 @@ class Prefetcher {
     this.busy = false;
   }
 
-  /** The user opened a project (or a scene or session in it): its scenes go first. Null on the lobby. */
-  focus(projectId: string | null): void {
+  /** The user opened a project: its scenes go first, the selected scene (if any) before the rest. Null on the lobby. */
+  focus(projectId: string | null, sceneId: string | null = null): void {
     this.focusedId = projectId;
-    this.queue.focus(projectId);
+    this.queue.focus(projectId, sceneId);
     if (this.active) this.schedule(0);
   }
 
@@ -131,11 +131,15 @@ class Prefetcher {
 
   private enqueueProject(project: ProjectDetail | undefined): void {
     if (!this.active || !project) return;
+    const toMs = (iso: string) => Date.parse(iso) || 0;
+    const projectActivity = Math.max(0, ...project.scenes.map((s) => toMs(s.updatedAtUtc)));
+    // Deliberately only each scene's current version (latestHash): a scene can have very many
+    // versions. Older ones download only when the user selects one, then sit in the persistent cache.
     for (const scene of project.scenes) {
       if (scene.processingStatus !== 'Ready' || scene.sizeBytes <= 0) continue;
       const url = sceneFilePath(project.id, scene.sceneId, scene.latestHash);
       if (this.attempted.has(url)) continue;
-      this.queue.add({ projectId: project.id, sceneId: scene.sceneId, url, sizeBytes: scene.sizeBytes });
+      this.queue.add({ projectId: project.id, sceneId: scene.sceneId, url, sizeBytes: scene.sizeBytes, updatedAt: toMs(scene.updatedAtUtc), projectActivity });
     }
     this.schedule(GAP_MS);
   }

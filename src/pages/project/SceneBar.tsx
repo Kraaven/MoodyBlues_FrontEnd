@@ -2,88 +2,80 @@ import { useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Download, Hourglass, Layers, MoreHorizontal, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import { errorText } from '../../api/client';
-import { sceneFilePath, saveDownload, useDeleteScene, useRenameScene, useScene, useSessions } from '../../api/queries';
-import type { ProjectDetail, ProjectScene, SceneDetail, SessionSummary } from '../../api/types';
+import { sceneFilePath, saveDownload, useDeleteScene, useRenameScene, useSessions } from '../../api/queries';
+import type { ProjectDetail, ProjectScene, SceneDetail, SceneVersion, SessionSummary } from '../../api/types';
 import { isPlainClick, leaveHome } from '../../stage/handoff';
-import { Panel } from '../../shell/WorkspaceLayout';
 import { Button, IconButton, LinkButton } from '../../ui/Button';
-import { versionLabel, VersionStatus } from '../../ui/Chip';
+import { versionLabel } from '../../ui/Chip';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { Input } from '../../ui/Field';
 import { Menu } from '../../ui/Menu';
-import { SnapshotImage } from '../../ui/SnapshotImage';
+import { SelectField } from '../../ui/SelectField';
 import { useToast } from '../../ui/Toast';
-import { cn } from '../../ui/cn';
 import { formatBytes, plural, safeFilename, sceneTitle } from '../../lib/format';
+import { sceneVersions, WAITING } from './recordingsFilter';
 import { VersionsDialog } from './VersionsDialog';
 
 /**
- * The project's scenes, compact. Choosing one filters the recordings below to it; its menu holds
- * what used to be a page of its own: open it in 3D, rename, download, older versions, delete.
+ * The scene and version the recordings below show, as two dropdowns, with the scene's actions in a menu:
+ * open it in 3D, rename, download, older versions, delete. It also flags what needs attention in the selection.
  */
-export function ScenesPanel({
+export function SceneBar({
   project,
   scenes,
-  selectedId,
-  onSelect,
-  onShowWaiting,
-}: {
-  project: ProjectDetail;
-  scenes: ProjectScene[];
-  selectedId: string;
-  onSelect: (sceneId: string) => void;
-  /** Shows the recordings of a scene that are waiting for a version of it. */
-  onShowWaiting: (sceneId: string) => void;
-}) {
-  return (
-    <Panel className="overflow-hidden">
-      <h2 className="sr-only">Scenes</h2>
-      <ul aria-label="Scenes" className="divide-y divide-rule">
-        {scenes.map((scene) => (
-          <SceneRow key={scene.sceneId} project={project} scene={scene} selected={selectedId === scene.sceneId} onSelect={onSelect} onShowWaiting={onShowWaiting} />
-        ))}
-      </ul>
-    </Panel>
-  );
-}
-
-function SceneRow({
-  project,
   scene,
-  selected,
-  onSelect,
-  onShowWaiting,
+  detail,
+  version,
+  onScene,
+  onVersion,
 }: {
   project: ProjectDetail;
+  /** Every scene, most recently updated first. */
+  scenes: ProjectScene[];
   scene: ProjectScene;
-  selected: boolean;
-  onSelect: (sceneId: string) => void;
-  onShowWaiting: (sceneId: string) => void;
+  /** The scene's detail; undefined while it loads. */
+  detail: SceneDetail | undefined;
+  /** The selected version number, or `WAITING`; empty while the detail loads. */
+  version: string;
+  onScene: (sceneId: string) => void;
+  onVersion: (version: string) => void;
 }) {
-  const detail = useScene(project.id, scene.sceneId);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [managing, setManaging] = useState(false);
   const notify = useToast();
   const navigate = useNavigate();
-  const full = detail.data;
-  const name = sceneTitle(full ?? scene);
+  const name = sceneTitle(detail ?? scene);
   const base = `/projects/${project.id}/scenes/${encodeURIComponent(scene.sceneId)}`;
-  const recordings = full ? (full.current?.sessionCount ?? 0) + full.archived.reduce((n, v) => n + v.sessionCount, 0) + full.awaitingSceneSessionCount : null;
 
-  // The version "Open in 3D" shows is the current one; the backdrop shows the latest ready one.
-  const target = scene.latestHash ? { url: sceneFilePath(project.id, scene.sceneId, scene.latestHash), hash: scene.latestHash } : null;
+  const versions = detail ? sceneVersions(detail) : [];
+  const selected = versions.find((v) => String(v.version) === version) ?? null;
+  const waiting = detail?.awaitingSceneSessionCount ?? 0;
+  const versionOptions = [
+    ...versions.map((v) => ({ value: String(v.version), label: `${versionLabel(v.version)}${v.isCurrent ? ' \u00b7 current' : ''} \u00b7 ${plural(v.sessionCount, 'recording')}` })),
+    ...(waiting > 0 ? [{ value: WAITING, label: `Waiting for upload (${waiting})` }] : []),
+  ];
+  const sceneOptions = scenes.map((s) => ({ value: s.sceneId, label: sceneTitle(s) }));
+
+  // "Open in 3D" opens the selected version, the one in the background; with the waiting entry selected it falls back to the latest.
+  const target = selected
+    ? { url: sceneFilePath(project.id, scene.sceneId, selected.hash), hash: selected.hash, sceneId: scene.sceneId }
+    : scene.latestHash
+      ? { url: sceneFilePath(project.id, scene.sceneId, scene.latestHash), hash: scene.latestHash, sceneId: scene.sceneId }
+      : null;
+  const view = !selected || selected.isCurrent ? `${base}/view` : `${base}/view?version=${selected.version}`;
   // A plain click fades the page and carries the Stage's scene over; a new tab or a modified click is the browser's.
   const openIn3D = (e: MouseEvent<HTMLAnchorElement>) => {
     if (!isPlainClick(e)) return;
     e.preventDefault();
-    leaveHome(() => navigate(`${base}/view`), target);
+    leaveHome(() => navigate(view), target);
   };
 
   const download = async () => {
-    if (!full?.current) return;
+    const v = detail?.current;
+    if (!v) return;
     try {
-      await saveDownload(sceneFilePath(project.id, scene.sceneId, full.current.hash), safeFilename(`${name}-${versionLabel(full.current.version)}`, '.glb'));
+      await saveDownload(sceneFilePath(project.id, scene.sceneId, v.hash), safeFilename(`${name}-${versionLabel(v.version)}`, '.glb'));
     } catch (err) {
       notify(errorText(err), 'error');
     }
@@ -98,38 +90,18 @@ function SceneRow({
   };
 
   return (
-    <li className={cn('relative transition-colors duration-[140ms]', selected ? 'bg-accent/8' : 'focus-within:bg-ink-3/60 hover:bg-ink-3/60')}>
-      <div className="flex items-center gap-4 p-3 pr-3">
-        <SnapshotImage hash={scene.latestHash} seed={scene.sceneId} className="h-[48px] w-[84px] shrink-0" />
-        <div className="min-w-0 flex-1">
-          {renaming && full ? (
-            <RenameField project={project} scene={full} onDone={() => setRenaming(false)} />
-          ) : (
-            <>
-              <button
-                type="button"
-                aria-pressed={selected}
-                onClick={() => onSelect(scene.sceneId)}
-                title={selected ? 'Showing its recordings. Select again to show all.' : `Show the recordings in ${name}`}
-                className="block max-w-full truncate rounded-[var(--radius-control)] text-left text-[15px] text-fg outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-accent focus-visible:after:ring-inset"
-              >
-                {name}
-              </button>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-fg-3">
-                <span>{versionLabel(scene.currentVersion)}</span>
-                {scene.processingStatus !== 'Ready' && <VersionStatus status={scene.processingStatus} />}
-                {recordings !== null && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{plural(recordings, 'recording')}</span>
-                  </>
-                )}
-              </p>
-            </>
-          )}
-        </div>
-        <div className="relative z-10 flex shrink-0 items-center gap-1">
-          <LinkButton to={`${base}/view`} variant="ghost" size="sm" className="hidden sm:inline-flex" onClick={openIn3D}>
+    <div>
+      <div className="flex flex-wrap items-end gap-3">
+        {renaming && detail ? (
+          <RenameField project={project} scene={detail} onDone={() => setRenaming(false)} />
+        ) : (
+          <>
+            <SelectField className="w-full sm:w-64" label="Scene" value={scene.sceneId} onChange={onScene} options={sceneOptions} />
+            <SelectField className="w-full sm:w-72" label="Version" value={version} onChange={onVersion} options={versionOptions} disabled={!detail} />
+          </>
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-1 pb-0.5">
+          <LinkButton to={view} variant="secondary" size="sm" onClick={openIn3D}>
             Open in 3D
           </LinkButton>
           <Menu
@@ -139,26 +111,25 @@ function SceneRow({
               </IconButton>
             }
             items={[
-              { label: 'Open in 3D', onSelect: () => leaveHome(() => navigate(`${base}/view`), target) },
-              { label: 'Rename', icon: Pencil, separated: true, disabled: !full, onSelect: () => setRenaming(true) },
+              { label: 'Open in 3D', onSelect: () => leaveHome(() => navigate(view), target) },
+              { label: 'Rename', icon: Pencil, separated: true, disabled: !detail, onSelect: () => setRenaming(true) },
               { label: 'Copy scene GUID', icon: Copy, onSelect: () => void copyGuid() },
-              { label: 'Download .glb', icon: Download, disabled: !full?.current, onSelect: () => void download() },
-              ...(full && full.archived.length > 0 ? [{ label: 'Manage versions', icon: Layers, separated: true, onSelect: () => setManaging(true) }] : []),
-              { label: 'Delete scene', icon: Trash2, danger: true, separated: true, disabled: !full, onSelect: () => setDeleting(true) },
+              { label: 'Download .glb', icon: Download, disabled: !detail?.current, onSelect: () => void download() },
+              ...(detail && detail.archived.length > 0 ? [{ label: 'Manage versions', icon: Layers, separated: true, onSelect: () => setManaging(true) }] : []),
+              { label: 'Delete scene', icon: Trash2, danger: true, separated: true, disabled: !detail, onSelect: () => setDeleting(true) },
             ]}
           />
         </div>
       </div>
 
-      {full && <SceneWarnings scene={full} onShowWaiting={() => onShowWaiting(scene.sceneId)} />}
-
-      {full && (
+      {detail && (
         <>
-          <VersionsDialog open={managing} onOpenChange={setManaging} project={project} scene={full} base={base} onOpen={(href) => navigate(href)} />
-          <DeleteSceneDialog open={deleting} onOpenChange={setDeleting} project={project} scene={full} />
+          <SceneWarnings scene={detail} version={selected} onShowWaiting={() => onVersion(WAITING)} />
+          <VersionsDialog open={managing} onOpenChange={setManaging} project={project} scene={detail} base={base} onOpen={(href) => navigate(href)} />
+          <DeleteSceneDialog open={deleting} onOpenChange={setDeleting} project={project} scene={detail} />
         </>
       )}
-    </li>
+    </div>
   );
 }
 
@@ -179,7 +150,7 @@ function RenameField({ project, scene, onDone }: { project: ProjectDetail; scene
 
   return (
     <form
-      className="relative z-10 flex flex-wrap items-center gap-2"
+      className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         void save();
@@ -211,19 +182,18 @@ function RenameField({ project, scene, onDone }: { project: ProjectDetail; scene
 }
 
 /** What needs attention in a scene: an export that could not be optimized, and recordings still waiting for a version of it. */
-function SceneWarnings({ scene, onShowWaiting }: { scene: SceneDetail; onShowWaiting: () => void }) {
-  const current = scene.current;
-  const failed = current?.processingStatus === 'Failed';
+function SceneWarnings({ scene, version, onShowWaiting }: { scene: SceneDetail; version: SceneVersion | null; onShowWaiting: () => void }) {
+  const failed = version?.processingStatus === 'Failed';
   const waiting = scene.awaitingSceneSessionCount;
   if (!failed && waiting === 0) return null;
   return (
-    <div className="relative z-10 space-y-2 px-3 pb-3 pl-[112px]">
-      {failed && current && (
+    <div className="mt-3 space-y-2">
+      {failed && version && (
         <div className="flex items-start gap-3 text-[13px] leading-5">
           <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-caution" />
           <p className="min-w-0 text-fg-2">
             <span className="font-medium text-fg">This version could not be optimized. </span>
-            {current.errorMessage ? `${current.errorMessage}. ` : ''}Replays use the unoptimized upload, which is larger and slower to open.
+            {version.errorMessage ? `${version.errorMessage}. ` : ''}Replays use the unoptimized upload, which is larger and slower to open.
           </p>
         </div>
       )}

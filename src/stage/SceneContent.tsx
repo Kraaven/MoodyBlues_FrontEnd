@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { buildBoundsTreesWhenIdle } from '../viewer/core/bvh';
@@ -10,15 +10,18 @@ import type { Look } from '../viewer/core/look';
 import { warmUp } from '../viewer/core/warmup';
 import { inspectScene } from '../inspector/inspection';
 import { useStudio } from '../studio/studioStore';
-import { acquireScene, cloneScene, gameSceneOf, isAbortError } from './sceneAssets';
+import { acquireScene, cloneScene, gameSceneOf, isAbortError, type GameScene } from './sceneAssets';
 import { captureRest } from './restPose';
 import { REFRAME_MS, useDisplay } from './display';
 import { holdsFraming, takeReframe } from './handoff';
 import { LookLights } from './SceneLights';
-import { applyGameSun, effectiveLook, shadowsOn, useEffectiveLook, useShadowsOn } from './lookState';
+import { applyGameSun, effectiveLook, lookFor, shadowsOnFor, useEffectiveLook, useShadowsOn } from './lookState';
 import { currentQualityTier } from './quality';
 import { useRedraw } from './redraw';
+import { freezeFrame, type FreezeFrame } from './freezeFrame';
 import { captureSnapshot } from './snapshotCapture';
+import { keepsShown, reframeOnSwap } from './swap';
+import { reducedMotion } from './support';
 import { needsFraming, regionFill, useStage } from './store';
 
 /** Where a loaded scene sits: its centre and size for lights and shadows, and how its floor is drawn. */
@@ -67,14 +70,14 @@ export function applySceneLights(root: THREE.Object3D, on: boolean, look: Look):
 /**
  * What a scene needs before its first frame: the display settings that change which shaders it uses
  * (shadows, which lights are on, the game look's materials and the sun's shadow). `shadows` is the
- * user's Shadows setting; the tier and look can turn realtime shadows off.
+ * user's Shadows setting; the tier and look can turn realtime shadows off. `game` is the game look's
+ * data of the scene being prepared, which is not the one on the Stage yet while the backdrop swaps.
  */
-export function prepareScene(root: THREE.Object3D, shadows: boolean): void {
-  const look = effectiveLook();
-  const on = shadowsOn(shadows);
+export function prepareScene(root: THREE.Object3D, shadows: boolean, game: GameScene | null = useStage.getState().game): void {
+  const look = lookFor(game);
+  const on = shadowsOnFor(shadows, game);
   applyShadows(root, on);
   applySceneLights(root, useStudio.getState().settings.sceneLights, look);
-  const game = useStage.getState().game;
   if (game && look === 'game') applyGameSun(root, game, on, look, currentQualityTier());
 }
 
@@ -95,6 +98,34 @@ const DOWNLOADING = 'Downloading the scene';
 /** A scene that was built while the Stage was dark (a new one, not the backdrop's) fades in over this long. */
 const FADE_IN_MS = 500;
 
+/**
+ * The scene a backdrop leaves on screen while the next one is made: its display copy, the lease on its
+ * master and what its raycast trees need stopping. Whoever takes it over must release all of it.
+ */
+interface Retired {
+  url: string;
+  sceneId: string | undefined;
+  copy: THREE.Object3D | null;
+  lease: (() => void) | null;
+  stopTrees: (() => void) | null;
+}
+
+/** Removes a retired scene from the Stage and lets go of its master (which the cache may then free). */
+function discardRetired(retired: Retired, scene: THREE.Scene): void {
+  retired.stopTrees?.();
+  if (retired.copy) {
+    scene.remove(retired.copy);
+    retired.copy.traverse((node) => (node as THREE.SkinnedMesh).skeleton?.dispose());
+  }
+  retired.lease?.();
+}
+
+/** What the Stage's view asks for now, in the terms `keepsShown` decides on. */
+function nextView() {
+  const view = useStage.getState().view;
+  return { backdrop: view.backdrop, content: view.content, sceneUrl: view.scene?.url };
+}
+
 /** Flies the camera to the whole-scene framing of `root` as the part of the window in use asks for it. */
 function frameOn(root: THREE.Object3D, url: string, fov: number, durationMs: number): void {
   const stage = useStage.getState();
@@ -112,8 +143,14 @@ function frameOn(root: THREE.Object3D, url: string, fov: number, durationMs: num
  * builds its shaders and uploads its textures while it is still out of view, adds it, lights it,
  * lays its floor and frames the camera on it when it is new here. What differs between a preview and
  * the studio (shadows, scene lights, the grid) is applied to that same copy in place. A page with
- * the same scene version as the layer shows therefore never unloads or reloads it; a different
- * version replaces it at once (the old one is removed the moment the view asks for the new one).
+ * the same scene version as the layer shows therefore never unloads or reloads it.
+ *
+ * A different version replaces it at once, except on a backdrop that already shows a scene: that scene
+ * stays on screen, lit and drifting exactly as it was (its game look, lights, floor and lease all
+ * kept), while the new one downloads, is prepared and warmed up out of view. When it is ready, one last
+ * frame of the old scene is copied over the canvas (`freezeFrame`), the two are swapped underneath, and
+ * that picture fades away over the live new scene. A new request while one is pending drops the pending
+ * one and still holds the old; a view that is not a backdrop scene drops everything.
  *
  * Two effects with separate lifetimes: the first holds the shared master (keyed by the scene's URL and
  * the retry attempt only), the second builds and shows the copy.
@@ -139,6 +176,24 @@ export function SceneLayer() {
   const [loaded, setLoaded] = useState<{ url: string; attempt: number; root: THREE.Object3D } | null>(null);
   const url = ref?.url;
   const hash = ref?.hash;
+  // The backdrop's scene that is still on screen while the next is made, and the picture of it fading out.
+  const retired = useRef<Retired | null>(null);
+  const freeze = useRef<FreezeFrame | null>(null);
+  const dropRetired = useCallback(() => {
+    const old = retired.current;
+    retired.current = null;
+    if (old) discardRetired(old, scene);
+  }, [scene]);
+
+  // Nothing of the held scene or its fading picture outlives the layer.
+  useEffect(
+    () => () => {
+      freeze.current?.end();
+      freeze.current = null;
+      dropRetired();
+    },
+    [dropRetired],
+  );
 
   // The shared master: downloaded (or taken from the cache) once per URL and attempt.
   useEffect(() => {
@@ -175,12 +230,21 @@ export function SceneLayer() {
 
     return () => {
       alive = false;
-      lease?.release();
-      useStage.getState().setGame(null);
+      const held = lease;
+      const shownHere = useDisplay.getState().url === url;
+      if (keepsShown(url, shownHere, retired.current !== null, nextView())) {
+        // The backdrop is moving on to another version: this master stays leased for as long as its copy is on screen.
+        if (shownHere) retired.current = { url, sceneId: undefined, copy: null, lease: held ? () => held.release() : null, stopTrees: null };
+        else held?.release();
+      } else {
+        held?.release();
+        dropRetired();
+        useStage.getState().setGame(null);
+      }
       setLoaded(null);
       useStage.getState().setLoading('scene', null);
     };
-  }, [url, attempt, gl]);
+  }, [url, attempt, gl, dropRetired]);
 
   const master = loaded && loaded.url === url && loaded.attempt === attempt ? loaded : null;
 
@@ -192,25 +256,43 @@ export function SceneLayer() {
     let mounted: THREE.Object3D | null = null;
     let stopTrees: (() => void) | null = null;
     const perspective = camera as THREE.PerspectiveCamera;
+    const sceneId = useStage.getState().view.scene?.sceneId;
 
     const show = async () => {
       // The game look: shown through the scene's materials and backdrop. Set before the shaders are built,
       // and given a frame so the backdrop (fog, environment) exists when they are.
       const game = gameSceneOf(url);
-      useStage.getState().setGame(game);
-      if (game) {
-        game.surface.setLook(effectiveLook());
-        await nextFrame();
-        if (!alive) return;
+      // Another scene is still on screen (a backdrop swapping versions): it keeps the Stage's game look, lights and
+      // ambient light untouched until the swap, and this one is prepared against its own game data instead.
+      if (retired.current) {
+        game?.surface.setLook(lookFor(game), false);
+      } else {
+        useStage.getState().setGame(game);
+        if (game) {
+          game.surface.setLook(effectiveLook());
+          await nextFrame();
+          if (!alive) return;
+        }
       }
       const copy = cloneScene(masterRoot);
       const rest = captureRest(copy);
       const inStudio = useStage.getState().view.content === 'studio';
-      prepareScene(copy, inStudio ? useStudio.getState().settings.shadows : true);
+      prepareScene(copy, inStudio ? useStudio.getState().settings.shadows : true, game);
       useStage.getState().setLoading('scene', { label: 'Preparing the scene', received: 0, total: null });
       await warmUp(gl, copy, perspective, scene, () => alive);
       if (!alive) return;
 
+      // The swap, all in this task: the old scene's last frame is copied over the canvas, then the old scene is
+      // replaced underneath and the Stage takes on the new one's game look.
+      const old = retired.current;
+      if (old) {
+        retired.current = null;
+        freeze.current?.end();
+        freeze.current = reducedMotion() ? null : freezeFrame(gl, () => gl.render(scene, camera));
+        discardRetired(old, scene);
+        useStage.getState().setGame(game);
+        game?.surface.setLook(effectiveLook());
+      }
       scene.add(copy);
       mounted = copy;
       const measured = measureScene(copy);
@@ -220,7 +302,15 @@ export function SceneLayer() {
       // A recording opening from the project home keeps the camera where it is (already framed on this
       // version); a backdrop that follows the studio flies back to the whole-scene framing.
       const back = Boolean(stage.view.backdrop) && takeReframe();
-      if (!holdsFraming(url) && (back || needsFraming(url, fill))) frameOn(copy, url, perspective.fov, stage.view.backdrop ? REFRAME_MS : 0);
+      if (!holdsFraming(url)) {
+        if (old) {
+          // Another version of the same scene keeps the camera where it is; another scene is framed from there.
+          if (back || reframeOnSwap(old.sceneId, sceneId)) frameOn(copy, url, perspective.fov, REFRAME_MS);
+          else stage.setFramedKey(url);
+        } else if (back || needsFraming(url, fill)) {
+          frameOn(copy, url, perspective.fov, stage.view.backdrop ? REFRAME_MS : 0);
+        }
+      }
       if (!stage.summaries[url]) {
         const found = inspectScene(masterRoot);
         stage.setSummary({
@@ -241,6 +331,7 @@ export function SceneLayer() {
       if (!useStage.getState().view.backdrop && useStage.getState().pose.dim === 0) useStage.getState().setDim(useStage.getState().view.dim ?? 1, FADE_IN_MS);
       gl.shadowMap.needsUpdate = true;
       invalidate();
+      freeze.current?.fade();
       // The raycast trees are built once the scene has had its first frame, in idle time; a click that comes sooner builds the one it needs.
       await nextFrame();
       if (alive) stopTrees = buildBoundsTreesWhenIdle(masterRoot);
@@ -253,17 +344,24 @@ export function SceneLayer() {
 
     return () => {
       alive = false;
+      if (keepsShown(url, mounted !== null, retired.current !== null, nextView())) {
+        // Stays on screen (and its trees keep building) until the next scene replaces it; the display state is left as it is.
+        if (mounted) retired.current = { url, sceneId, copy: mounted, lease: retired.current?.lease ?? null, stopTrees };
+        invalidate();
+        return;
+      }
       stopTrees?.();
       if (mounted) {
         scene.remove(mounted);
         mounted.traverse((node) => (node as THREE.SkinnedMesh).skeleton?.dispose());
       }
+      dropRetired();
       useStage.getState().setSceneRadius(0);
       useStage.getState().setReadyScene(null);
       useDisplay.setState({ url: null, root: null, master: null, bounds: null, rest: null });
       invalidate();
     };
-  }, [url, master, gl, scene, camera, invalidate]);
+  }, [url, master, gl, scene, camera, invalidate, dropRetired]);
 
   // The page behind the studio asking for the whole scene again (the browser's Back, or the studio's own after its fly-back): the same copy, no rebuild.
   useEffect(() => {
@@ -286,8 +384,9 @@ export function SceneLayer() {
   }, [root, player, settings.sceneLights, look, shadowsChanged]);
 
   // The first time a version is shown anywhere, keep a picture of it for the lists (of the master, as exported: not while a replay moves things).
+  // Not while a backdrop holds another scene: the picture would be of the wrong version.
   useEffect(() => {
-    if (!root || !hash) return;
+    if (!root || !hash || displayed !== url) return;
     shadowsChanged();
     let alive = true;
     // Two frames later the scene has been drawn once, so the capture is not of a half-built view.
@@ -295,7 +394,7 @@ export function SceneLayer() {
     return () => {
       alive = false;
     };
-  }, [root, hash, gl, scene, shadowsChanged]);
+  }, [root, hash, displayed, url, gl, scene, shadowsChanged]);
 
   return (
     <>

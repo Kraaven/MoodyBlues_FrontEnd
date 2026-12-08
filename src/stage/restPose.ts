@@ -10,14 +10,19 @@ interface NodeRest {
   frustumCulled: boolean;
 }
 
-/** Every node of a scene as it was when captured: where it hangs, its local pose and its visibility. */
+/**
+ * Every node under a scene's root as it was when captured: where it hangs, its local pose and its visibility.
+ * The root itself is not part of it: its parent, transform and visibility belong to the Stage.
+ */
 export interface RestPose {
+  /** The scene's root; never reparented, moved or shown/hidden by a restore. */
+  root: THREE.Object3D;
   nodes: Map<THREE.Object3D, NodeRest>;
   /** Each parent's children in their original order. */
   children: Map<THREE.Object3D, THREE.Object3D[]>;
 }
 
-/** Records the rest state of `root` and everything under it (a replay changes poses, visibility, parents and matrix flags). */
+/** Records the rest state of everything under `root`, not `root` itself (a replay changes poses, visibility, parents and matrix flags). */
 export function captureRest(root: THREE.Object3D): RestPose {
   const nodes = new Map<THREE.Object3D, NodeRest>();
   const children = new Map<THREE.Object3D, THREE.Object3D[]>();
@@ -33,16 +38,18 @@ export function captureRest(root: THREE.Object3D): RestPose {
     });
     children.set(node, [...node.children]);
   });
-  return { nodes, children };
+  return { root, nodes, children };
 }
 
 /**
- * Puts every node back as captured. Lights keep their visibility: whether a light is on is a display
+ * Puts every node under the root back as captured. The root itself is left alone, whether or not it is
+ * attached to the Stage by now. Lights keep their visibility: whether a light is on is a display
  * setting (scene lights, the look), applied by the Stage, not part of the scene's rest state.
  */
 export function restoreRest(rest: RestPose): void {
   const moved = new Set<THREE.Object3D>();
   for (const [node, saved] of rest.nodes) {
+    if (node === rest.root) continue;
     if (node.parent !== saved.parent) {
       node.removeFromParent();
       saved.parent?.add(node);

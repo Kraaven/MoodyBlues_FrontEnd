@@ -3,7 +3,7 @@ import { apiFetch, apiJson, ApiError } from './client';
 import { deleteProject, renameProject } from './projectActions';
 import { sharingBody, type ShareExpiryDays, type ShareFlags } from '../share/shareExpiry';
 import { onboardingRefetchInterval } from '../shell/onboarding';
-import { toApiQuery, type RecordingsFilter } from '../pages/project/recordingsFilter';
+import { toApiQuery, versionHash, WAITING, type RecordingsFilter } from '../pages/project/recordingsFilter';
 import {
   CHANGING_STATUSES,
   type BulkDeleteResponse,
@@ -285,13 +285,17 @@ export function hasLiveSessions(items: readonly { status: string }[] | undefined
   return Boolean(items?.some((s) => s.status === 'Recording' || s.status === 'Queued' || s.status === 'Compiling'));
 }
 
-/** One page of a project's recordings across all its scenes. Refreshes every few seconds while any row is live (never in a hidden tab). */
-export function useProjectSessions(projectId: string | undefined, filter: RecordingsFilter) {
-  const query = toApiQuery(filter);
+/**
+ * One page of the recordings of one version of a scene (or those waiting for an upload of it). Waits until the scene's
+ * detail has resolved the version number to its hash. Refreshes every few seconds while any row is live (never in a hidden tab).
+ */
+export function useProjectSessions(projectId: string | undefined, filter: RecordingsFilter, scene: SceneDetail | undefined) {
+  const hash = versionHash(scene, filter.version);
+  const query = toApiQuery(filter, hash);
   return useQuery({
     queryKey: keys.projectSessions(projectId ?? '', query),
     queryFn: () => apiJson<ProjectSessionsPage>(`/api/projects/${enc(projectId!)}/sessions${query}`),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId && filter.sceneId && (hash || filter.version === WAITING)),
     placeholderData: keepPreviousData,
     refetchInterval: (q) => (hasLiveSessions(q.state.data?.items) ? FAST_POLL_MS : false),
   });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { sceneFilePath } from '../api/queries';
 import type { ProjectDetail } from '../api/types';
 import { useMediaQuery } from '../lib/useMediaQuery';
@@ -28,7 +28,7 @@ export function useBackdropAvailable(): boolean {
 function latestReadyScene(project: ProjectDetail): SceneRef | null {
   const ready = project.scenes.filter((s) => s.processingStatus === 'Ready' && s.latestHash);
   const latest = ready.sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc))[0];
-  return latest ? { url: sceneFilePath(project.id, latest.sceneId, latest.latestHash), hash: latest.latestHash } : null;
+  return latest ? { url: sceneFilePath(project.id, latest.sceneId, latest.latestHash), hash: latest.latestHash, sceneId: latest.sceneId } : null;
 }
 
 /** What a backdrop shows: a scene version, the demo, or nothing yet (the project is still loading). */
@@ -42,16 +42,20 @@ function useBackdrop(source: BackdropSource): void {
   const wait = source === 'wait';
   const url = typeof source === 'object' ? source.scene.url : '';
   const hash = typeof source === 'object' ? source.scene.hash : '';
+  const sceneId = typeof source === 'object' ? source.scene.sceneId : undefined;
   // Arriving from the studio, the stage is already at full opacity and eases down to the backdrop's, instead of fading from nothing.
   const [fromStudio] = useState(justClosed);
+  // The opacity the backdrop has settled at. A view for another scene starts from it, so choosing another version
+  // never dims the scene that stays on screen while the new one is made.
+  const settled = useRef(fromStudio ? BACKDROP_DIM : 0);
 
   const view = useMemo<StageView>(() => {
     if (!available || wait) return idleView(BACKDROP_ID);
     // Dim 0 until the scene is built, then the effect below fades it in: while loading, nothing shows.
-    const dim = fromStudio ? BACKDROP_DIM : 0;
-    if (url) return { id: BACKDROP_ID, content: 'scene', scene: { url, hash }, dim, drift, control: 'rig', backdrop: true };
+    const dim = settled.current;
+    if (url) return { id: BACKDROP_ID, content: 'scene', scene: { url, hash, sceneId }, dim, drift, control: 'rig', backdrop: true };
     return { id: BACKDROP_ID, content: 'demo', pose: DEMO_POSE, dim, drift, control: 'rig', backdrop: true };
-  }, [available, wait, url, hash, drift, fromStudio]);
+  }, [available, wait, url, hash, sceneId, drift]);
   useStageView(view);
 
   useEffect(() => {
@@ -60,8 +64,10 @@ function useBackdrop(source: BackdropSource): void {
       const stage = useStage.getState();
       // While a recording opens, the stage is rising to full and the page is on its way out.
       if (stage.view.id !== BACKDROP_ID || useHandoff.getState().leaving) return;
-      const ready = stage.view.content === 'demo' || (stage.view.scene !== undefined && stage.readyScene === stage.view.scene.url);
+      // A scene on screen counts even when it is the one before: the backdrop holds it until the chosen version is ready.
+      const ready = stage.view.content === 'demo' || stage.readyScene !== null;
       const target = ready || fromStudio ? BACKDROP_DIM : 0;
+      settled.current = target;
       if (stage.pose.dim !== target) stage.setDim(target, FADE_MS);
     };
     apply();
@@ -70,11 +76,13 @@ function useBackdrop(source: BackdropSource): void {
 }
 
 /**
- * Shows the project's latest uploaded scene, dimmed and slowly drifting, behind the page. A project
- * with no scene that is ready shows the demo instead; while the project loads, nothing shows.
+ * Shows `selected` (the scene version the page picked), dimmed and slowly drifting, behind the page.
+ * With none picked it shows the project's latest ready scene, and a project with no scene that is
+ * ready shows the demo; while the project loads, nothing shows. Choosing another version leaves the
+ * one on screen in place until the new one is ready, then crossfades (see SceneLayer).
  */
-export function useProjectBackdrop(project: ProjectDetail | undefined): void {
-  const scene = project ? latestReadyScene(project) : null;
+export function useProjectBackdrop(project: ProjectDetail | undefined, selected: SceneRef | null): void {
+  const scene = project ? (selected ?? latestReadyScene(project)) : null;
   // The ref is rebuilt on every render; the view is keyed on its url and hash.
   useBackdrop(!project ? 'wait' : scene ? { scene } : 'demo');
 }

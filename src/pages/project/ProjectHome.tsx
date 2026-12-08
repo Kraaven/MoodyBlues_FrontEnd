@@ -2,36 +2,62 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Settings } from 'lucide-react';
 import { errorText } from '../../api/client';
-import { hasLiveSessions, useProject, useProjectSessions } from '../../api/queries';
+import { hasLiveSessions, sceneFilePath, useProject, useProjectSessions, useScene } from '../../api/queries';
 import { usePrefetchFocus } from '../../prefetch/usePrefetchFocus';
 import { SetupBanner } from '../../shell/SetupGuide';
 import { PageBody, PageHeader, WorkspaceLayout } from '../../shell/WorkspaceLayout';
 import { loadStudio } from '../../studio/studioChunk';
+import type { SceneRef } from '../../stage/store';
 import { useProjectBackdrop } from '../../stage/useProjectBackdrop';
 import { LinkButton } from '../../ui/Button';
-import { ErrorState, Skeleton } from '../../ui/States';
-import { plural, sceneTitle } from '../../lib/format';
+import { EmptyState, ErrorState, Skeleton } from '../../ui/States';
+import { plural } from '../../lib/format';
 import { useWindowTitle } from '../../lib/useWindowTitle';
 import { Filters, Results } from './RecordingsList';
-import { ScenesPanel } from './ScenesPanel';
-import { DEFAULT_FILTER, filterToParams, isFiltered, parseFilter, type RecordingsFilter } from './recordingsFilter';
+import { SceneBar } from './SceneBar';
+import { DEFAULT_FILTER, defaultVersion, filterToParams, isFiltered, isValidVersion, parseFilter, versionHash, WAITING, type RecordingsFilter } from './recordingsFilter';
 
 /**
- * The project home: its recordings, across every scene, with the scenes in a compact strip above.
- * Choosing a scene filters the list. What is filtered lives in the URL (`?scene=…&status=Failed&tag=smoke&page=2`),
+ * The project home: the recordings of one version of one scene, picked with two dropdowns above the list.
+ * What is shown lives in the URL (`?scene=…&v=3&tag=smoke&page=2`; `v=waiting` is the recordings still waiting for an upload),
  * so a view can be linked and survives a reload. While any recording is live the list refreshes itself.
  */
 export function ProjectHome() {
   const { projectId } = useParams<{ projectId: string }>();
   const [params, setParams] = useSearchParams();
-  const filter = useMemo(() => parseFilter(params), [params]);
+  const urlFilter = useMemo(() => parseFilter(params), [params]);
   const project = useProject(projectId);
-  usePrefetchFocus(projectId);
-  const list = useProjectSessions(projectId, filter);
-  const data = list.data;
   const detail = project.data;
   useWindowTitle(detail?.name ?? 'Project');
-  useProjectBackdrop(detail);
+
+  const newestFirst = useMemo(() => (detail ? [...detail.scenes].sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc)) : []), [detail]);
+  // No or an unknown scene (a stale link, a deleted scene) falls back to the most recently updated one.
+  const scene = newestFirst.find((s) => s.sceneId === urlFilter.sceneId) ?? newestFirst[0] ?? null;
+  const sceneId = scene?.sceneId ?? '';
+  const sceneQuery = useScene(projectId, sceneId);
+  const sceneDetail = sceneQuery.data;
+  // Likewise for the version; it can only be checked once the scene's detail is here.
+  const sceneChanged = urlFilter.sceneId !== sceneId;
+  const version = sceneDetail ? (isValidVersion(sceneDetail, urlFilter.version) ? urlFilter.version : defaultVersion(sceneDetail)) : sceneChanged ? '' : urlFilter.version;
+  const filter = useMemo<RecordingsFilter>(() => ({ ...urlFilter, sceneId, version }), [urlFilter, sceneId, version]);
+  usePrefetchFocus(projectId, sceneId || null);
+  const list = useProjectSessions(projectId, filter, sceneDetail);
+  const data = list.data;
+
+  // The selected version's scene file. The current version is known from the project itself, so the backdrop never waits for the scene's detail.
+  const ref = useMemo<SceneRef | null>(() => {
+    if (!detail || !scene) return null;
+    const hash = versionHash(sceneDetail, version);
+    const useHash = hash ?? scene.latestHash;
+    return useHash ? { url: sceneFilePath(detail.id, scene.sceneId, useHash), hash: useHash, sceneId: scene.sceneId } : null;
+  }, [detail, scene, sceneDetail, version]);
+  useProjectBackdrop(detail, ref);
+
+  // Write the corrected scene and version into the URL, without a history entry.
+  const corrected = Boolean(detail && scene && (sceneChanged || (sceneDetail && urlFilter.version !== version)));
+  useEffect(() => {
+    if (corrected) setParams(filterToParams({ ...filter, page: sceneChanged ? 0 : filter.page }), { replace: true });
+  }, [corrected, filter, sceneChanged, setParams]);
 
   // Opening a recording goes straight to the studio: fetch its code (the page and the Stage's part of it) once the page has settled, so no route fallback flashes in between.
   useEffect(() => {
@@ -41,30 +67,19 @@ export function ProjectHome() {
 
   const update = useCallback(
     (patch: Partial<RecordingsFilter>) => {
-      const next = { ...filter, ...patch, page: patch.page ?? 0 };
-      setParams(filterToParams(next), { replace: patch.page === undefined });
+      // A new scene starts on its default version (resolved once its detail has loaded).
+      const next = { ...filter, ...patch, version: patch.sceneId !== undefined ? '' : (patch.version ?? filter.version), page: patch.page ?? 0 };
+      setParams(filterToParams(next), { replace: patch.page === undefined && patch.sceneId === undefined && patch.version === undefined });
     },
     [filter, setParams],
   );
-  const clear = () => setParams(filterToParams({ ...DEFAULT_FILTER, sort: filter.sort, dir: filter.dir }), { replace: true });
+  const clear = () => setParams(filterToParams({ ...DEFAULT_FILTER, sceneId: filter.sceneId, version: filter.version, sort: filter.sort, dir: filter.dir }), { replace: true });
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   // A shared link or a delete can leave the page past the end: step back to the last one.
   useEffect(() => {
     if (data && !list.isPlaceholderData && data.items.length === 0 && data.total > 0 && filter.page > pages - 1) update({ page: pages - 1 });
   }, [data, list.isPlaceholderData, filter.page, pages, update]);
-
-  // A scene that was deleted (or a stale link) no longer narrows anything.
-  const missingScene = Boolean(detail && filter.sceneId && !detail.scenes.some((s) => s.sceneId === filter.sceneId));
-  useEffect(() => {
-    if (missingScene) update({ sceneId: '' });
-  }, [missingScene, update]);
-
-  const newestFirst = useMemo(() => (detail ? [...detail.scenes].sort((a, b) => b.updatedAtUtc.localeCompare(a.updatedAtUtc)) : []), [detail]);
-  const sceneOptions = useMemo(
-    () => [...(detail?.scenes ?? [])].map((s) => ({ value: s.sceneId, label: sceneTitle(s) })).sort((a, b) => a.label.localeCompare(b.label)),
-    [detail],
-  );
 
   return (
     <WorkspaceLayout backdrop crumbs={[{ label: 'Projects', to: '/projects' }, { label: detail?.name ?? 'Project', switcher: true }]}>
@@ -91,22 +106,29 @@ export function ProjectHome() {
 
             <SetupBanner projectId={detail.id} />
 
-            {newestFirst.length > 0 && (
-              <section aria-label="Scenes" className="mt-8">
-                <ScenesPanel
+            <section aria-label="Recordings" className="mt-8">
+              {scene && (
+                <SceneBar
                   project={detail}
                   scenes={newestFirst}
-                  selectedId={filter.sceneId}
-                  onSelect={(sceneId) => update({ sceneId: filter.sceneId === sceneId ? '' : sceneId })}
-                  onShowWaiting={(sceneId) => update({ sceneId, status: 'WaitingForScene' })}
+                  scene={scene}
+                  detail={sceneDetail}
+                  version={version}
+                  onScene={(next) => update({ sceneId: next })}
+                  onVersion={(next) => update({ version: next })}
                 />
-              </section>
-            )}
-
-            <section aria-label="Recordings" className="mt-8">
-              <Filters filter={filter} update={update} clear={clear} scenes={sceneOptions} />
+              )}
+              {scene && (
+                <div className="mt-6">
+                  <Filters filter={filter} update={update} clear={clear} />
+                </div>
+              )}
               <div className="mt-6">
-                {list.isError && !data ? (
+                {!scene ? (
+                  <EmptyState title="No recordings yet">Press Play in Unity with recording on, and the recording appears here.</EmptyState>
+                ) : sceneQuery.isError && !sceneDetail ? (
+                  <ErrorState error={sceneQuery.error} title="This scene did not load" onRetry={() => sceneQuery.refetch()} />
+                ) : list.isError && !data ? (
                   <ErrorState error={list.error} title="Recordings did not load" onRetry={() => list.refetch()} />
                 ) : !data ? (
                   <div className="space-y-2" aria-busy="true" aria-label="Loading recordings">
@@ -122,6 +144,7 @@ export function ProjectHome() {
                     total={data.total}
                     pages={pages}
                     stale={list.isPlaceholderData}
+                    target={version === WAITING ? null : ref}
                     refreshError={list.isError ? errorText(list.error) : null}
                     live={hasLiveSessions(data.items)}
                     update={update}

@@ -14,7 +14,12 @@ import { useStage } from './store';
 
 /** The look in force: the chosen one when the scene on screen has game data, else the studio. */
 export function effectiveLook(): Look {
-  return useStage.getState().game ? useStudio.getState().settings.look : 'studio';
+  return lookFor(useStage.getState().game);
+}
+
+/** The look a scene would be shown in: the chosen one when it has game data, else the studio. */
+export function lookFor(game: GameScene | null): Look {
+  return game ? useStudio.getState().settings.look : 'studio';
 }
 
 export function useEffectiveLook(): Look {
@@ -28,8 +33,12 @@ export function useEffectiveLook(): Look {
  * frame-time governor can turn them off too, when playback could not keep up with them.
  */
 export function shadowsOn(setting: boolean): boolean {
-  const game = useStage.getState().game;
-  return realtimeShadows(setting && useQuality.getState().runtime.shadows, currentQualityTier(), effectiveLook(), game?.surface.lightmapped ?? false);
+  return shadowsOnFor(setting, useStage.getState().game);
+}
+
+/** {@link shadowsOn} for a scene that is not (yet) the one on screen. */
+export function shadowsOnFor(setting: boolean, game: GameScene | null): boolean {
+  return realtimeShadows(setting && useQuality.getState().runtime.shadows, currentQualityTier(), lookFor(game), game?.surface.lightmapped ?? false);
 }
 
 /** The hook form of {@link shadowsOn}. */
