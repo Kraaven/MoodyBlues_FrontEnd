@@ -1,23 +1,27 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Download, Hourglass, Layers, MoreHorizontal, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import { errorText } from '../../api/client';
 import { sceneFilePath, saveDownload, useDeleteScene, useRenameScene, useSessions } from '../../api/queries';
 import type { ProjectDetail, ProjectScene, SceneDetail, SceneVersion, SessionSummary } from '../../api/types';
 import { isPlainClick, leaveHome } from '../../stage/handoff';
+import { Skeleton } from '../../ui/States';
 import { Button, IconButton, LinkButton } from '../../ui/Button';
 import { versionLabel } from '../../ui/Chip';
 import { ConfirmDialog } from '../../ui/Dialog';
 import { Input } from '../../ui/Field';
 import { Menu } from '../../ui/Menu';
-import { SelectField } from '../../ui/SelectField';
+import { SnapshotImage } from '../../ui/SnapshotImage';
+import { Panel } from '../../shell/WorkspaceLayout';
 import { useToast } from '../../ui/Toast';
-import { formatBytes, plural, safeFilename, sceneTitle } from '../../lib/format';
+import { formatAgo, formatBytes, plural, safeFilename, sceneTitle } from '../../lib/format';
+import { ScenePicker } from './ScenePicker';
 import { sceneVersions, WAITING } from './recordingsFilter';
+import { VersionPicker } from './VersionPicker';
 import { VersionsDialog } from './VersionsDialog';
 
 /**
- * The scene and version the recordings below show, as two dropdowns, with the scene's actions in a menu:
+ * The scene and version the recordings below show, as a plate with the scene's snapshot, its name and version pickers and its actions in a menu:
  * open it in 3D, rename, download, older versions, delete. It also flags what needs attention in the selection.
  */
 export function SceneBar({
@@ -50,12 +54,14 @@ export function SceneBar({
 
   const versions = detail ? sceneVersions(detail) : [];
   const selected = versions.find((v) => String(v.version) === version) ?? null;
-  const waiting = detail?.awaitingSceneSessionCount ?? 0;
-  const versionOptions = [
-    ...versions.map((v) => ({ value: String(v.version), label: `${versionLabel(v.version)}${v.isCurrent ? ' \u00b7 current' : ''} \u00b7 ${plural(v.sessionCount, 'recording')}` })),
-    ...(waiting > 0 ? [{ value: WAITING, label: `Waiting for upload (${waiting})` }] : []),
-  ];
-  const sceneOptions = scenes.map((s) => ({ value: s.sceneId, label: sceneTitle(s) }));
+  const imageHash = selected?.hash ?? scene.latestHash;
+  // The hash still shown underneath: the new version fades in over it, and it is dropped once the fade is done.
+  const [under, setUnder] = useState(imageHash);
+  useEffect(() => {
+    const timer = setTimeout(() => setUnder(imageHash), 200);
+    return () => clearTimeout(timer);
+  }, [imageHash]);
+  const recordings = version === WAITING ? (detail?.awaitingSceneSessionCount ?? 0) : selected?.sessionCount;
 
   // "Open in 3D" opens the selected version, the one in the background; with the waiting entry selected it falls back to the latest.
   const target = selected
@@ -90,46 +96,68 @@ export function SceneBar({
   };
 
   return (
-    <div>
-      <div className="flex flex-wrap items-end gap-3">
-        {renaming && detail ? (
-          <RenameField project={project} scene={detail} onDone={() => setRenaming(false)} />
-        ) : (
-          <>
-            <SelectField className="w-full sm:w-64" label="Scene" value={scene.sceneId} onChange={onScene} options={sceneOptions} />
-            <SelectField className="w-full sm:w-72" label="Version" value={version} onChange={onVersion} options={versionOptions} disabled={!detail} />
-          </>
-        )}
-        <div className="ml-auto flex shrink-0 items-center gap-1 pb-0.5">
-          <LinkButton to={view} variant="secondary" size="sm" onClick={openIn3D}>
-            Open in 3D
-          </LinkButton>
-          <Menu
-            trigger={
-              <IconButton label={`Actions for ${name}`} tooltip={false}>
-                <MoreHorizontal className="h-5 w-5" />
-              </IconButton>
-            }
-            items={[
-              { label: 'Open in 3D', onSelect: () => leaveHome(() => navigate(view), target) },
-              { label: 'Rename', icon: Pencil, separated: true, disabled: !detail, onSelect: () => setRenaming(true) },
-              { label: 'Copy scene GUID', icon: Copy, onSelect: () => void copyGuid() },
-              { label: 'Download .glb', icon: Download, disabled: !detail?.current, onSelect: () => void download() },
-              ...(detail && detail.archived.length > 0 ? [{ label: 'Manage versions', icon: Layers, separated: true, onSelect: () => setManaging(true) }] : []),
-              { label: 'Delete scene', icon: Trash2, danger: true, separated: true, disabled: !detail, onSelect: () => setDeleting(true) },
-            ]}
-          />
+    <Panel className="p-4">
+      <div className="flex gap-4">
+        <div className="relative hidden h-[90px] w-[160px] shrink-0 sm:block">
+          {under !== imageHash && <SnapshotImage hash={under} seed={scene.sceneId} className="absolute inset-0 h-full w-full" />}
+          {/* Keyed on the hash: the new version fades in over the previous one, which is removed once it has. */}
+          <div key={imageHash} className="absolute inset-0 animate-fade">
+            <SnapshotImage hash={imageHash} seed={scene.sceneId} className="h-full w-full" />
+          </div>
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-3">
+            {renaming && detail ? (
+              <RenameField project={project} scene={detail} onDone={() => setRenaming(false)} />
+            ) : (
+              <div className="min-w-0 flex-1">
+                <ScenePicker projectId={project.id} scenes={scenes} sceneId={scene.sceneId} name={name} onScene={onScene} />
+              </div>
+            )}
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              <LinkButton to={view} variant="primary" size="sm" className="hidden sm:inline-flex" onClick={openIn3D}>
+                Open in 3D
+              </LinkButton>
+              <Menu
+                trigger={
+                  <IconButton label={`Actions for ${name}`} tooltip={false}>
+                    <MoreHorizontal className="h-5 w-5" />
+                  </IconButton>
+                }
+                items={[
+                  { label: 'Open in 3D', onSelect: () => leaveHome(() => navigate(view), target) },
+                  { label: 'Rename', icon: Pencil, separated: true, disabled: !detail, onSelect: () => setRenaming(true) },
+                  { label: 'Copy scene GUID', icon: Copy, onSelect: () => void copyGuid() },
+                  { label: 'Download .glb', icon: Download, disabled: !detail?.current, onSelect: () => void download() },
+                  ...(detail && detail.archived.length > 0 ? [{ label: 'Manage versions', icon: Layers, separated: true, onSelect: () => setManaging(true) }] : []),
+                  { label: 'Delete scene', icon: Trash2, danger: true, separated: true, disabled: !detail, onSelect: () => setDeleting(true) },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <VersionPicker projectId={project.id} detail={detail} version={version} selected={selected} onVersion={onVersion} />
+            {detail ? (
+              <>
+                {recordings !== undefined && <span className="text-[13px] tabular-nums text-fg-3">{plural(recordings, 'recording')}</span>}
+                {selected && <span className="text-[13px] text-fg-3">uploaded {formatAgo(selected.uploadedAtUtc)}</span>}
+              </>
+            ) : (
+              <Skeleton className="h-4 w-40" />
+            )}
+          </div>
+
+          {detail && <SceneWarnings scene={detail} version={selected} onShowWaiting={() => onVersion(WAITING)} />}
         </div>
       </div>
-
       {detail && (
         <>
-          <SceneWarnings scene={detail} version={selected} onShowWaiting={() => onVersion(WAITING)} />
           <VersionsDialog open={managing} onOpenChange={setManaging} project={project} scene={detail} base={base} onOpen={(href) => navigate(href)} />
           <DeleteSceneDialog open={deleting} onOpenChange={setDeleting} project={project} scene={detail} />
         </>
       )}
-    </div>
+    </Panel>
   );
 }
 
